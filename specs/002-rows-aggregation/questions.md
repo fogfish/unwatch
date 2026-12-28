@@ -14,6 +14,10 @@ Each label value is a stream of its own ([schema.streams]), so `latency:query` a
 - B: Keep `Add(stream Stream, at time.Time, value int64)` and add a method `Stream.With(label string) Stream`. The signature stays as written, but there are then two ways to select a label, and `Add` must check negative values again.
 - C: Keep the signature and add a label argument: `Add(stream Stream, label string, at time.Time, value int64)`. An empty label means no label.
 
+**Answer** (@fogfish, 2026-12-28):
+
+> A.
+
 ## Q2. What happens when the steps do not fit?
 
 `Merge` needs two `Rows` of the same step, and `Coarsen` needs a positive multiple of the present step. The signatures have no result for a mistake, while Principle IX requires a function that can fail to return an error and forbids a panic. The blocks also name no way to create `Rows` with a step.
@@ -21,12 +25,20 @@ Each label value is a stream of its own ([schema.streams]), so `latency:query` a
 - **A (recommended)**: Return errors: `NewRows(step time.Duration) (*Rows, error)`, `Merge(other *Rows) error` and `Coarsen(step time.Duration) (*Rows, error)`, with one exported error, `ErrInvalidStep`. A refused `Merge` leaves the receiver unchanged. [write.aggregation] is amended.
 - B: Keep `Merge` and `Coarsen` as written, and create with `NewRows(step time.Duration) *Rows`. A mismatch is a documented no-op for `Merge` and gives empty `Rows` for `Coarsen`. No block changes, but a mistake silently loses data.
 
+**Answer** (@fogfish, 2026-12-28):
+
+> A.
+
 ## Q3. How is the content of `Rows` read?
 
 The issue names only `Add`, `Merge` and `Coarsen`. Principle VIII requires black-box acceptance tests through the exported API, and a test must see sums, counts, `last` and buckets to prove the "Done when" list. No block defines such access.
 
 - **A (recommended)**: Export one read-only iterator over the cells, in the order of row, stream number and label. Each entry gives the start of the row, the stream number, the label index if there is one, and a copy of the cell. The cell exposes its type and the fields that [model.stream-types] lists, plus the time of `last`. The plan fixes the exact names. Callers cannot change `Rows` through it.
 - B: Export nothing for reading, and test the cells from inside the package until the codec and the Reader exist. The API stays smallest, but this needs an exception from Principle VIII, approved by the maintainer.
+
+**Answer** (@fogfish, 2026-12-28):
+
+> A.
 
 ## Recommendation
 
