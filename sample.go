@@ -8,6 +8,8 @@
 
 package unwatch
 
+import "slices"
+
 type selection struct {
 	desc  description
 	name  func(label ...string) string
@@ -22,6 +24,17 @@ func (s selection) with(label string) selection {
 
 func (s selection) sample(value int64) Sample {
 	return Sample{of: s, value: value}
+}
+
+func (s selection) index() int {
+	switch s.label {
+	case "":
+		return -1
+	case other:
+		return 0
+	default:
+		return slices.Index(s.desc.labels, s.label) + 1
+	}
 }
 
 // CounterSelection is the stream of one label of a counter. It is immutable,

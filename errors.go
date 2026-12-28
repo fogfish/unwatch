@@ -18,7 +18,19 @@ import (
 // error of NewSchema matches it with errors.Is.
 const ErrInvalidSchema = faults.Type("invalid schema")
 
+// ErrInvalidStep is the error of a step that does not fit. NewRows returns it
+// for a step that is not positive, Rows.Merge for two steps that differ and
+// Rows.Coarsen for a step that is not a positive multiple of the present one.
+// Match it with errors.Is.
+const ErrInvalidStep = faults.Type("invalid step")
+
 const errUnusableName = faults.Type("Go type gives no usable name")
+
+const (
+	errStepNotPositive = faults.Safe1[time.Duration]("step %s is not positive")
+	errStepsDiffer     = faults.Safe2[time.Duration, time.Duration]("steps %s and %s do not match")
+	errStepNotMultiple = faults.Safe2[time.Duration, time.Duration]("step %s is not a positive multiple of %s")
+)
 
 const (
 	errNumberNotPositive = faults.Safe2[string, int]("stream %s: number %d is not positive")

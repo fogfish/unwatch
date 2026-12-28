@@ -1,7 +1,7 @@
 # unwatch
 Round-Robin Database and Observability for Serverless Applications
 
-`unwatch` is a Go library. Today it declares the metric streams of an application as typed values, identifies each one by a URN, checks them into a schema, makes samples and names the database that samples belong to.
+`unwatch` is a Go library. Today it declares the metric streams of an application as typed values, identifies each one by a URN, checks them into a schema, makes samples, aggregates them into rows of time and names the database that samples belong to.
 
 ## Installation
 
@@ -79,6 +79,57 @@ func main() {
 
 The number of a stream stands for its URN in stored data. It is positive and unique within a schema, which `NewSchema` checks. Declare the numbers as one constant block with `iota`. Because `iota` numbers by position, add a new constant only at the end of the block and keep the place of a retired stream as `_`. A number that changes or is used again mixes the history of two streams, and `NewSchema` cannot detect it.
 
+### Aggregation
+
+`Rows` fold samples into cells, one for each row of one step, stream and label. `Add` puts a sample into the row that holds its time and ignores an invalid sample. `Merge` unites the `Rows` of many writers that have the same step, in any order and grouping. `Coarsen` makes new `Rows` of a longer step, and `Cells` reads them. `Rows` change in place, so guard them with a lock when goroutines share them. Add this function to the program above and call it from `main`:
+
+```go
+func Aggregate() error {
+	first, err := unwatch.NewRows(time.Minute)
+	if err != nil {
+		return err
+	}
+	second, err := unwatch.NewRows(time.Minute)
+	if err != nil {
+		return err
+	}
+
+	at := time.Date(2026, 12, 28, 9, 5, 0, 0, time.UTC)
+	query := latency.With("query")
+
+	first.Add(requests.Add(3), at)
+	first.Add(errors.Add(1), at)
+	first.Add(query.Observe(98), at)
+	first.Add(query.Observe(120), at)
+	first.Add(query.Observe(410), at)
+
+	second.Add(requests.Add(1), at.Add(time.Minute))
+	second.Add(query.Observe(105), at.Add(time.Minute))
+
+	if err := first.Merge(second); err != nil {
+		return err
+	}
+
+	quarter, err := first.Coarsen(15 * time.Minute)
+	if err != nil {
+		return err
+	}
+
+	for cell := range quarter.Cells() {
+		fmt.Println(cell.Row().Format("15:04"), cell.Number(), cell.Type(), cell.Sum(), cell.Count())
+	}
+	return nil
+}
+```
+
+It prints:
+
+```text
+09:00 1 counter 4 0
+09:00 2 counter 1 0
+09:00 3 histogram 733 4
+```
+
 The API reference is on [pkg.go.dev](https://pkg.go.dev/github.com/fogfish/unwatch).
 
 ## Releases
@@ -88,7 +139,8 @@ A push to `main` that changes a Go file, `go.mod` or `go.sum` since the last rel
 ## Not implemented yet
 
 - recording of samples
-- aggregation of samples
 - encoding of samples
+- removal of duplicates
+- percentiles and other read functions
 - slog attributes
 - OpenTelemetry mapping

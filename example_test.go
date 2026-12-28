@@ -9,6 +9,7 @@
 package unwatch_test
 
 import (
+	stderrors "errors"
 	"fmt"
 	"time"
 
@@ -100,4 +101,154 @@ func ExampleDB() {
 	// Output:
 	// true
 	// false
+}
+
+func ExampleRows_Add() {
+	rows, err := unwatch.NewRows(time.Minute)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	at := time.Date(2026, 12, 28, 9, 5, 1, 0, time.UTC)
+	query := latency.With("query")
+	for _, sample := range []unwatch.Sample{
+		requests.Add(1), requests.Add(1), requests.Add(1), errors.Add(1),
+		query.Observe(98), query.Observe(120), query.Observe(410),
+	} {
+		rows.Add(sample, at)
+	}
+	rows.Add(requests.Add(1), at.Add(time.Minute))
+	rows.Add(query.Observe(105), at.Add(time.Minute))
+
+	for cell := range rows.Cells() {
+		fmt.Println(cell.Row().Format("15:04"), cell.Number(), cell.Type(), cell.Sum(), cell.Count())
+	}
+	// Output:
+	// 09:05 1 counter 3 0
+	// 09:05 2 counter 1 0
+	// 09:05 3 histogram 628 3
+	// 09:06 1 counter 1 0
+	// 09:06 3 histogram 105 1
+}
+
+func ExampleCell_Buckets() {
+	rows, err := unwatch.NewRows(time.Minute)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	at := time.Date(2026, 12, 28, 9, 5, 0, 0, time.UTC)
+	for _, milliseconds := range []int64{98, 105, 120, 410} {
+		rows.Add(latency.Observe(milliseconds), at)
+	}
+
+	for cell := range rows.Cells() {
+		for index, count := range cell.Buckets() {
+			fmt.Println(index, count)
+		}
+	}
+	// Output:
+	// 52 1
+	// 53 1
+	// 55 1
+	// 69 1
+}
+
+func ExampleRows_Merge() {
+	first, errFirst := unwatch.NewRows(time.Minute)
+	second, errSecond := unwatch.NewRows(time.Minute)
+	if errFirst != nil || errSecond != nil {
+		fmt.Println(errFirst, errSecond)
+		return
+	}
+
+	at := time.Date(2026, 12, 28, 9, 5, 0, 0, time.UTC)
+	first.Add(requests.Add(1), at)
+	first.Add(storage.Observe(10), at)
+	second.Add(requests.Add(1), at)
+	second.Add(storage.Observe(30), at)
+
+	fmt.Println(first.Merge(second))
+	for cell := range first.Cells() {
+		last, _ := cell.Last()
+		fmt.Println(cell.Number(), cell.Sum(), cell.Count(), last)
+	}
+	// Output:
+	// <nil>
+	// 1 2 0 0
+	// 4 40 2 30
+}
+
+func ExampleRows_Coarsen() {
+	rows, err := unwatch.NewRows(time.Minute)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	at := time.Date(2026, 12, 28, 9, 5, 0, 0, time.UTC)
+	query := latency.With("query")
+	for _, sample := range []unwatch.Sample{
+		requests.Add(3), errors.Add(1), query.Observe(98), query.Observe(120), query.Observe(410),
+	} {
+		rows.Add(sample, at)
+	}
+	rows.Add(requests.Add(1), at.Add(time.Minute))
+	rows.Add(query.Observe(105), at.Add(time.Minute))
+
+	quarter, err := rows.Coarsen(15 * time.Minute)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	printRows(quarter)
+	// Output:
+	// 09:00 1 sum 4
+	// 09:00 2 sum 1
+	// 09:00 3 sum 733
+	// count 4 min 98 max 410
+	// bucket 52 1
+	// bucket 53 1
+	// bucket 55 1
+	// bucket 69 1
+}
+
+func printRows(rows *unwatch.Rows) {
+	for cell := range rows.Cells() {
+		fmt.Println(cell.Row().Format("15:04"), cell.Number(), "sum", cell.Sum())
+		if cell.Type() == unwatch.TypeHistogram {
+			fmt.Println("count", cell.Count(), "min", cell.Min(), "max", cell.Max())
+		}
+		for index, count := range cell.Buckets() {
+			fmt.Println("bucket", index, count)
+		}
+	}
+}
+
+func ExampleNewRows() {
+	_, err := unwatch.NewRows(0)
+	fmt.Println(stderrors.Is(err, unwatch.ErrInvalidStep))
+
+	rows, err := unwatch.NewRows(time.Minute)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	at := time.Date(2026, 12, 28, 9, 5, 0, 0, time.UTC)
+	rows.Add(latency.With("query").Observe(98), at)
+	rows.Add(latency.Observe(98), at)
+	rows.Add(requests.Add(1), at)
+
+	for cell := range rows.Cells() {
+		index, labelled := cell.Label()
+		fmt.Println(cell.Number(), index, labelled)
+	}
+	// Output:
+	// true
+	// 1 0 false
+	// 3 0 false
+	// 3 1 true
 }

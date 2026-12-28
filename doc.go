@@ -6,11 +6,12 @@
 // https://github.com/fogfish/unwatch
 //
 
-// Package unwatch declares the metric streams of an application and identifies
-// them by URN. A stream is a counter, a gauge or a histogram, and two Go types
-// name it, so a misspelt name does not compile. A schema collects the streams
-// and checks them, and a sample is one value of a stream. A database name tells
-// where samples belong.
+// Package unwatch declares the metric streams of an application, identifies
+// them by URN and aggregates their samples. A stream is a counter, a gauge or a
+// histogram, and two Go types name it, so a misspelt name does not compile. A
+// schema collects the streams and checks them, and a sample is one value of a
+// stream. Rows fold samples into cells, one for each row of time, stream and
+// label. A database name tells where samples belong.
 //
 // Each stream also has a number, which stands for its URN in stored data. The
 // number is positive and unique within a schema. Declare the numbers as one
@@ -40,9 +41,30 @@
 //
 // It prints urn:gateway:latency urn:gateway:latency:query 12.
 //
-// Every value of this package is immutable and safe for concurrent use, and no
-// function of this package panics.
+// Fold samples into rows of one minute, coarsen them to rows of 15 minutes and
+// read the cells:
 //
-// Not implemented yet: recording, aggregation and encoding of samples, slog
-// attributes and the OpenTelemetry mapping.
+//	rows, err := unwatch.NewRows(time.Minute)
+//	if err != nil {
+//		return err
+//	}
+//
+//	rows.Add(sample, time.Now())
+//
+//	quarter, err := rows.Coarsen(15 * time.Minute)
+//	if err != nil {
+//		return err
+//	}
+//
+//	for cell := range quarter.Cells() {
+//		fmt.Println(cell.Row(), cell.Number(), cell.Sum(), cell.Count())
+//	}
+//
+// Rows changes in place and needs a lock when goroutines share it. Every other
+// value of this package is immutable and safe for concurrent use. No function
+// of this package panics.
+//
+// Not implemented yet: recording and encoding of samples, removal of
+// duplicates, percentiles and other read functions, slog attributes and the
+// OpenTelemetry mapping.
 package unwatch
