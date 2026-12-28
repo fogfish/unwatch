@@ -1,0 +1,195 @@
+# tars configuration, written by `tars config`. Every key has a default; see the
+# tars README, "Configuration". The layout is fixed: the backlog is .tars/backlog,
+# the specification .tars/spec/ARCHITECTURE.md and the amendments that features
+# append to it (tars spec amend) .tars/spec/AMEND.md (ADR 009).
+
+main: main                        # the branch features merge into
+remote: github                    # where main is fetched from and pushed to; `tars config --remote NAME` sets it
+
+# the shape of a backlog issue
+issue:
+  id: '[FBC][0-9]{4}'                        # regexp of an issue id
+  required: [Value, Read, Scope, Done when]  # fields every issue must have
+
+# citation families resolved in the specification (the issue id resolves in
+# the backlog): T1 I21 GP7 GI1 principles and invariants, area.topic bookmarks
+cite:
+  - '^(T|I|GP|GI)[0-9]+$'
+  - '^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+$'
+
+# the issue fields each speckit step receives in its prompt
+briefs:
+  specify: [Value, Read, Scope, Not yet, Amend spec, Benchmarks, Done when]
+  plan: [Read, Scope, Not yet, Amend spec, Benchmarks, Done when]
+  tasks: [Scope, Not yet, Benchmarks, Done when]
+  # text put before the tasks brief
+  tasks_preamble: >-
+    every Done when item below becomes a test task written before its implementation;
+    every Not yet item becomes a task that returns a typed "not implemented" error naming the capability.
+
+# what the speckit steps must leave behind, or the step fails
+checks:
+  spec_forbid: [NEEDS CLARIFICATION]   # text spec.md must not contain
+  plan: ['## Constitution Check']      # plan.md needs a line starting with each
+  tasks: []                            # tasks.md needs a line starting with each (mandatory template sections)
+
+# optional agent steps a run skips unless --skip or --full says otherwise:
+# analyze (+ remediation), converge, describe (an agent rewrites the PR text),
+# ci (the wait for the checks of the pull request)
+skip: [describe]
+
+# `tars backlog serve` runs the tickets in lanes: the workflow of each ticket type,
+# and in each lane the workflows it delivers and how many tickets run at once
+factory:
+  workflows: {feature: feature, chore: feature, bug: bugfix}
+  lanes:
+    feature:
+      workflows: [feature]
+      parallel: 1
+    bugfix:
+      workflows: [bugfix]
+      parallel: 1
+
+# where a run stops and asks for approval, unless --gates says otherwise:
+# spec (after the specification), plan (after the plan), review (the pull
+# request waits for its reviewers before the squash merge). Without a
+# terminal the run waits at spec and plan.
+gates: [review]
+
+# the review gate: comments of these GitHub logins only; a 👎 comment (or a
+# submitted review) ends a batch the agent addresses as one round, a 👍
+# comment after the last commit approves.
+review:
+  authors: [fogfish]  # GitHub logins whose comments count; others are ignored
+  poll: 1m            # first wait between two checks of the PR; it doubles
+  poll_max: 30m       # longest wait between two checks (Enter checks at once)
+  max_wait: 24h       # then the issue waits for the next tars run
+  max_comments: 20    # comments one round takes; the rest go to the next
+  rounds: 3           # review rounds before the issue stops
+  attempts: 3         # tries of one round to pass verification and CI
+  questions: true     # an agent's questions become PR threads; false: tars issue answer
+
+# the bugfix workflow: a bug is patched into the spec, plan and tasks of the
+# feature it breaks, and the patch is verified; the agent corrects a patch
+# that fails verification at most this many times (at least 1) before the run
+# stops with BLOCKED.md
+bugfix:
+  corrections: 3
+
+# the claude agent that runs each step (tars-claude)
+agent:
+  mode: tui    # print: claude -p; tui: the interactive client under a pseudo-terminal (same permissions and instructions)
+  permissions: .tars/agent/permissions.json  # allow/deny list of the agent's tools
+  instructions: .tars/agent/instructions.md  # appended to the agent's system prompt
+  permission_mode: dontAsk                   # anything not allowed is denied, never prompted
+  on_deny: warn                              # warn: record denied calls; fail: also fail the step
+  # model per step (skill or label); opus designs, sonnet builds, haiku writes prose
+  models:
+    speckit-specify: opus
+    speckit-plan: opus
+    speckit-tasks: sonnet
+    analyze: sonnet
+    speckit-implement: sonnet
+    speckit-converge: sonnet
+    fix-spec: opus
+    fix-plan: opus
+    # the two steps of a review round share a session, so one model
+    fix-review: sonnet
+    implement-review: sonnet
+    # the bugfix workflow patches the spec of the feature a bug breaks: opus
+    bugfix-report: opus
+    bugfix-patch: opus
+    bugfix-verify: opus
+    bugfix-correct: opus
+    describe: haiku
+    default: sonnet
+  # effort per step (skill or label), as claude --effort; without one a step
+  # takes the user's effortLevel setting. Steps of a shared session use one
+  efforts:
+    speckit-specify: medium
+    speckit-plan: medium
+    fix-spec: medium
+    fix-plan: medium
+    bugfix-report: medium
+    bugfix-patch: medium
+    bugfix-verify: medium
+    bugfix-correct: medium
+    default: high
+  # steps that continue one Claude session instead of starting a fresh one;
+  # all steps of a group use one model
+  sessions:
+    # specify → plan continue one session
+    design:
+      steps: [speckit-specify, speckit-plan]
+    # implement, its phases, its finish and the code-level repairs continue
+    # another while its context is small: phases share the cold start, and a
+    # session past resume_below starts over at the next step, so no request
+    # re-reads a large context
+    build:
+      steps: [speckit-implement, fix-verify, fix-ci]
+      resume_below: 100000  # a session with more context than this starts over
+    # the tries of one spec or plan review round continue a session; a new
+    # round, hours later, starts a fresh one
+    design-review:
+      steps: [fix-spec, fix-plan]
+    # the two steps of a review round, and its tries, continue one session; a
+    # new round, hours later, starts a fresh one. implement-review is named
+    # here, or as a speckit-implement step it would continue the build session
+    review:
+      steps: [fix-review, implement-review]
+    # the bugfix workflow: the report, the patch, the verify loop and its
+    # corrections continue one session; the implementation of the fix follows
+    # speckit-implement, in build
+    bugfix:
+      steps: [bugfix-report, bugfix-patch, bugfix-verify, bugfix-correct]
+  max_wait: 6h  # longest usage-limit or pacing wait; beyond it the run stops (weekly limit)
+  backoff: 30m  # wait after a usage limit that gives no reset time
+  margin: 2m    # slept past a limit's reset time
+  retries: 8    # usage-limit waits per step before it fails
+  # steps that never join a shared session, whatever group their skill is
+  # in; implement-phase, a speckit-implement step, joins build
+  fresh: []
+  # after a usage limit an implement session (with its finish, repairs and
+  # review rounds) starts fresh from tasks.md and git instead of resuming:
+  # its cache is cold and the transcript large
+  restart_on_limit: [speckit-implement]
+
+# share the account with other sessions: a little slower, never starved.
+# A step starts only below its ceiling of the usage window; one that started
+# runs to its end, and a step that continues a warm session passes
+pace:
+  cooldown: 0s  # pause after each agent step
+  ceiling: 0.7  # usage of the window (0..1) above which a step waits for its reset
+  ceilings:     # per step (skill or label), over ceiling
+    speckit-specify: 0.95
+    speckit-plan: 0.95
+    speckit-implement: 0.9
+  cache_ttl: 5m             # a shared session idle less than this is warm: it passes the ceiling
+  on_warning: true          # a limit warning without a figure counts as over the ceiling
+  tokens_per_hour: 2000000  # rolling budget of input+output+cache-write tokens; 0: off
+
+# the profile `tars config` set this repository up with; no other command reads it
+profile: go
+
+# the verification run before every push; the first failing stage stops it
+verify:
+  nice: 10          # niceness of every command
+  env:              # added to every command's environment
+    GOMAXPROCS: "4"
+    GOFLAGS: "-p=4"
+  stages:
+    - name: check   # run: a shell command at the repository root
+      run: task check
+    # - name: modules # each: run in the directory of every file the globs match
+    #   each: ['*/go.mod']
+    #   run: go vet ./... && go test ./...
+    - name: guard   # fails when test functions disappear or Skip calls appear
+      guard: true
+    - name: fuzz    # fuzz targets of the changed packages: time per target, budget for the stage
+      fuzz: {time: 10s, budget: 2m, workers: 2}
+    - name: bench   # benchmarks of the changed packages; 1x is a smoke run
+      bench: {time: 1x, budget: 2m}
+
+config:
+  # optional modules the maintainer turned down; `tars config NAME` lifts one
+  declined: [board]

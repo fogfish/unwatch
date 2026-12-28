@@ -1,0 +1,77 @@
+# The lifecycle verbs of the repository: tars verifies, fuzzes and benchmarks
+# only through them. This is the Go set; keep each verb's name, variables and
+# exit code when you change what it runs. Variables are given as
+# `task VERB NAME=VALUE`; DIR is relative to this directory.
+version: "3"
+
+tasks:
+  deps:
+    desc: download the modules without editing go.mod
+    cmds:
+      - go mod download
+
+  build:
+    desc: compile every package
+    cmds:
+      - go build ./...
+
+  fmt:
+    desc: list the files that are not gofmt-ed as FILE:1 lines and fail; never rewrites
+    cmds:
+      - |
+        files="$(gofmt -l .)"
+        if [ -n "$files" ]; then
+          echo "$files" | sed 's/$/:1: not gofmt-ed/' >&2
+          exit 1
+        fi
+
+  lint:
+    desc: static analysis of every package
+    cmds:
+      - go vet ./...
+
+  test:
+    desc: run every test with the race detector
+    cmds:
+      - go test -race ./...
+
+  check:
+    desc: fmt, lint, build and test in order; the first failure stops it
+    cmds:
+      - task: fmt
+      - task: lint
+      - task: build
+      - task: test
+
+  fuzz:list:
+    desc: "print the fuzz targets of the package in DIR (default .), one per line"
+    dir: '{{.DIR | default "."}}'
+    silent: true
+    cmds:
+      - set -o pipefail; go test -vet=off -list '^Fuzz' . | sed -n '/^Fuzz/p'
+
+  fuzz:
+    desc: "fuzz the target TARGET (required) of the package in DIR (default .) for TIME (default 10s) with WORKERS (default 2)"
+    dir: '{{.DIR | default "."}}'
+    requires:
+      vars: [TARGET]
+    vars:
+      TIME: '{{.TIME | default "10s"}}'
+      WORKERS: '{{.WORKERS | default "2"}}'
+    cmds:
+      - go test -run='^$' -fuzz='^{{.TARGET}}$' -fuzztime={{.TIME}} -parallel={{.WORKERS}} .
+
+  bench:
+    desc: "run the benchmarks matching TARGET (default all) of the package in DIR (default .) for TIME (default 1x)"
+    dir: '{{.DIR | default "."}}'
+    vars:
+      TARGET: '{{.TARGET | default "."}}'
+      TIME: '{{.TIME | default "1x"}}'
+    cmds:
+      - go test -run='^$' -bench='{{.TARGET}}' -benchtime={{.TIME}} .
+
+  cover:
+    desc: run every test with coverage over all packages and print the coverage per function
+    cmds:
+      - go test -coverpkg=./... -coverprofile=profile.cov ./...
+      - go tool cover -func=profile.cov

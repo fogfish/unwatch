@@ -1,0 +1,29 @@
+{
+  "schema_version": "1.0",
+  "workflows": {
+    "speckit": {
+      "name": "Full SDD Cycle",
+      "version": "1.0.1",
+      "description": "Runs specify \u2192 plan \u2192 tasks \u2192 implement with review gates",
+      "source": "bundled",
+      "installed_at": "2026-12-28T16:51:12.898603+00:00",
+      "updated_at": "2026-12-28T16:51:12.898611+00:00"
+    },
+    "tars": {
+      "name": "tars issue",
+      "version": "6.0.0",
+      "description": "One backlog issue, unattended: specify \u2192 plan \u2192 tasks \u2192 analyze \u2192 implement \u2192 verify \u2192 pull request \u2192 CI \u2192 review \u2192 squash merge; with github \"no\" (tars backlog run --no-github), verify \u2192 squash merge into the local main. Started by `tars backlog run`, which also sets the claude wrapper; do not run it by hand. Installed by `tars workflow install`.",
+      "source": "/Users/kolesnik/.local/state/tars/github.com/fogfish/unwatch/run/factory/workflow/workflow.yml",
+      "installed_at": "2026-12-28T16:51:30.528816+00:00",
+      "updated_at": "2026-12-28T16:51:30.529067+00:00"
+    },
+    "bugfix": {
+      "name": "tars bugfix",
+      "version": "3.0.0",
+      "description": "One bug of the backlog, unattended, through the bugfix extension: report (trace the bug to the feature it breaks) \u2192 patch that feature's spec, plan and tasks \u2192 verify the patch, with a bounded loop of corrections \u2192 implement the reopened and added tasks \u2192 verify \u2192 pull request \u2192 CI \u2192 review \u2192 squash merge; with github \"no\" (tars backlog run --no-github), verify \u2192 squash merge into the local main. A bug gets no spec dir of its own. Runs in the bugfix lane of `tars backlog serve`. Installed by `tars workflow install`.",
+      "source": "/Users/kolesnik/.local/state/tars/github.com/fogfish/unwatch/run/factory/workflow/bugfix.yml",
+      "installed_at": "2026-12-28T16:51:30.801247+00:00",
+      "updated_at": "2026-12-28T16:51:30.801470+00:00"
+    }
+  }
+}
