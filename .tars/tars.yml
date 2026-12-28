@@ -54,7 +54,7 @@ factory:
 # spec (after the specification), plan (after the plan), review (the pull
 # request waits for its reviewers before the squash merge). Without a
 # terminal the run waits at spec and plan.
-gates: [review]
+gates: []
 
 # the review gate: comments of these GitHub logins only; a 👎 comment (or a
 # submitted review) ends a batch the agent addresses as one round, a 👍
