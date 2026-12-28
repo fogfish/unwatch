@@ -193,3 +193,8 @@ verify:
 config:
   # optional modules the maintainer turned down; `tars config NAME` lifts one
   declined: [board]
+
+# the agent mesh: actors, skills and scripts, that run from their mailboxes, by `tars swarm run` or serve;
+# the mesh is on when this block exists
+swarm:
+  max_tickets: 5  # tickets one agent may open a day with `tars backlog new`

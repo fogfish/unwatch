@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Read",
+      "Grep",
+      "Glob",
+      "Bash(tars swarm send *)",
+      "Bash(tars backlog new *)"
+    ]
+  }
+}
