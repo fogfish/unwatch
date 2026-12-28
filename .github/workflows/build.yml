@@ -1,0 +1,90 @@
+#
+# Copyright (C) 2026 Dmitry Kolesnikov
+#
+# This file may be modified and distributed under the terms
+# of the MIT license.  See the LICENSE file for details.
+# https://github.com/fogfish/unwatch
+#
+name: build
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.27.x"
+
+      - name: go build
+        run: go build ./...
+
+      - name: go test
+        run: go test -race -coverprofile=profile.cov ./...
+
+      - uses: shogo82148/actions-goveralls@v1
+        with:
+          path-to-profile: profile.cov
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.27.x"
+
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          govulncheck ./...
+
+      - name: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(git tag --list --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)"
+          if [ -n "$tag" ] && git diff --quiet "$tag" HEAD -- '*.go' go.mod go.sum; then
+            echo "no change of the module since $tag"
+            exit 0
+          fi
+
+          version="${tag:-v0.0.0}"
+          IFS=. read -r major minor patch <<< "${version#v}"
+          case "$(git log -1 --format=%B)" in
+            *"[major]"*) next="v$((major + 1)).0.0" ;;
+            *"[minor]"*) next="v$major.$((minor + 1)).0" ;;
+            *) next="v$major.$minor.$((patch + 1))" ;;
+          esac
+
+          case "$next" in
+            v0.* | v1.*) ;;
+            *) grep -q -x "module github.com/fogfish/unwatch/${next%%.*}" go.mod ;;
+          esac
+
+          git log --format='%s (%h)' "${tag:+$tag..}HEAD" |
+            grep -v -E '^(docs|test|ci):' |
+            sed 's/^/- /' > "$RUNNER_TEMP/notes.md"
+
+          gh release create "$next" --target "$GITHUB_SHA" --title "$next" --notes-file "$RUNNER_TEMP/notes.md"

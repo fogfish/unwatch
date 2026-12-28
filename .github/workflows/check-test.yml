@@ -1,0 +1,41 @@
+#
+# Copyright (C) 2026 Dmitry Kolesnikov
+#
+# This file may be modified and distributed under the terms
+# of the MIT license.  See the LICENSE file for details.
+# https://github.com/fogfish/unwatch
+#
+name: check-test
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check-test:
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ["1.26.x", "1.27.x"]
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ matrix.go }}
+
+      - name: go build
+        run: go build ./...
+
+      - name: go test
+        run: go test -race -coverprofile=profile.cov ./...
+
+      - uses: shogo82148/actions-goveralls@v1
+        if: matrix.go == '1.27.x'
+        with:
+          path-to-profile: profile.cov

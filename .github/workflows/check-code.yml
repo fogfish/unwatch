@@ -1,0 +1,63 @@
+#
+# Copyright (C) 2026 Dmitry Kolesnikov
+#
+# This file may be modified and distributed under the terms
+# of the MIT license.  See the LICENSE file for details.
+# https://github.com/fogfish/unwatch
+#
+name: check-code
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check-code:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.27.x"
+
+      - name: gofmt
+        run: |
+          files="$(gofmt -l .)"
+          if [ -n "$files" ]; then
+            echo "$files"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: staticcheck
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+          staticcheck ./...
+
+      - name: go mod tidy
+        run: go mod tidy -diff
+
+      - name: apidiff
+        run: |
+          tag="$(git tag --list --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)"
+          if [ -z "$tag" ]; then
+            echo "no release yet, nothing to compare"
+            exit 0
+          fi
+          go install golang.org/x/exp/cmd/apidiff@v0.0.0-20261221221335-b60be12c2001
+          git worktree add "$RUNNER_TEMP/release" "$tag"
+          (cd "$RUNNER_TEMP/release" && apidiff -m -w "$RUNNER_TEMP/release.api" github.com/fogfish/unwatch)
+          changes="$(apidiff -m -incompatible "$RUNNER_TEMP/release.api" github.com/fogfish/unwatch)"
+          if [ -n "$changes" ]; then
+            echo "incompatible with $tag:"
+            echo "$changes"
+            exit 1
+          fi
