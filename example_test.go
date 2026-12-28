@@ -319,6 +319,46 @@ func ExampleSchema_Decode_unknownStream() {
 	// true true
 }
 
+func ExampleArchive_At() {
+	archive := unwatch.Archive{ID: 0, Step: time.Minute, Page: time.Hour, Retention: 48 * time.Hour}
+
+	slot, err := archive.At(time.Date(2026, 12, 28, 9, 5, 20, 0, time.UTC))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	key, err := slot.SortKey(0)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	fmt.Println(key, slot.Expiry().Unix())
+	// Output:
+	// 00apgx00 1798624800
+}
+
+func ExampleConfig_Resolve_invalid() {
+	_, err := unwatch.Config{LateLimit: 47 * time.Hour}.Resolve()
+
+	fmt.Println(stderrors.Is(err, unwatch.ErrInvalidConfig))
+	// Output:
+	// true
+}
+
+func ExampleConfig_Resolve() {
+	config, err := unwatch.Config{FlushInterval: 5 * time.Minute}.Resolve()
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	fmt.Println(config.FlushInterval, config.LateLimit, len(config.Archives))
+	// Output:
+	// 5m0s 24h0m0s 3
+}
+
 func ExampleNewRows() {
 	_, err := unwatch.NewRows(0)
 	fmt.Println(stderrors.Is(err, unwatch.ErrInvalidStep))

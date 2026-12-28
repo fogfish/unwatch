@@ -1,7 +1,7 @@
 # unwatch
 Round-Robin Database and Observability for Serverless Applications
 
-`unwatch` is a Go library. Today it declares the metric streams of an application as typed values, identifies each one by a URN, checks them into a schema, makes samples, aggregates them into rows of time, encodes those rows as compact segments and names the database that samples belong to.
+`unwatch` is a Go library. Today it declares the metric streams of an application as typed values, identifies each one by a URN, checks them into a schema, makes samples, aggregates them into rows of time, encodes those rows as compact segments and names the database that samples belong to. It also checks the configuration of a deployment and derives the page key under which the data of a timestamp is stored.
 
 ## Installation
 
@@ -173,6 +173,41 @@ After the lines of `Aggregate` it prints:
 09:06 3 histogram 105 1
 ```
 
+### Configuration and page keys
+
+`Config` says how a deployment flushes and which archives keep the history. A field that is zero takes its default, so `Config{}` is the default configuration: a flush every 60 s, and three archives with rows of 1 minute, 15 minutes and 4 hours. `EveryInvocation` as `FlushInterval` flushes on every invocation. `Resolve` returns the configuration with every default filled in and refuses one that would lose data, naming the field or the archive.
+
+`Archive.At` gives the page number, row and expiry of a timestamp, and `SortKey` the key of one of its chunks. A sort key is permanent once stored, and a change of the `Step` or `Page` of an archive needs a new id. Add this function to the program above and call it from `main`:
+
+```go
+func Keys() error {
+	config, err := unwatch.Config{}.Resolve()
+	if err != nil {
+		return err
+	}
+
+	at := time.Date(2026, 12, 28, 9, 5, 20, 0, time.UTC)
+	slot, err := config.Archives[0].At(at)
+	if err != nil {
+		return err
+	}
+
+	key, err := slot.SortKey(0)
+	if err != nil {
+		return err
+	}
+
+	fmt.Println(slot.Page(), slot.Row(), key, slot.Expiry().Unix())
+	return nil
+}
+```
+
+It prints:
+
+```text
+499569 5 00apgx00 1798624800
+```
+
 The API reference is on [pkg.go.dev](https://pkg.go.dev/github.com/fogfish/unwatch).
 
 ## Releases
@@ -184,8 +219,11 @@ A push to `main` that changes a Go file, `go.mod` or `go.sum` since the last rel
 - recording of samples
 - removal of duplicates
 - segment ids
-- chunks and storage of segments
+- choosing chunks and storing pages
+- queue mode
 - the carrier payload of rows of absolute time
 - percentiles and other read functions
 - slog attributes
 - OpenTelemetry mapping
+- the serialised form of the configuration for the environment variable
+- read-only archives kept after a change of step or page

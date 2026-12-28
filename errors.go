@@ -48,7 +48,55 @@ const ErrMalformedSegment = faults.Type("malformed segment")
 // holds the page start, and the step or the row. Match it with errors.Is.
 const ErrInvalidPage = faults.Type("invalid page")
 
+// ErrInvalidConfig is the error of a configuration or an archive that cannot be
+// used. Config.Resolve and Archive.At return it, and its text holds the name of
+// the field, or "archive N" with the ID. Match it with errors.Is.
+const ErrInvalidConfig = faults.Type("invalid config")
+
+// ErrNotImplemented is the error of a capability that is not implemented yet.
+// Config.Resolve returns it for the sink Queue, and its text names the sink and
+// the check of the SQS message retention. Match it with errors.Is.
+const ErrNotImplemented = faults.Type("not implemented")
+
+// ErrOutOfRange is the error of a value that no sort key can hold. Archive.At
+// returns it for a time before 1970 or after the last page, and Slot.SortKey
+// for a chunk outside 0 to 1295. Its text holds the value. Match it with
+// errors.Is.
+const ErrOutOfRange = faults.Type("out of range")
+
 const errUnusableName = faults.Type("Go type gives no usable name")
+
+const (
+	errArchiveID         = faults.Safe1[int]("archive %d: id is not between 0 and 35")
+	errArchiveStep       = faults.Safe2[int, time.Duration]("archive %d: step %s is not a positive whole number of seconds")
+	errArchivePage       = faults.Safe2[int, time.Duration]("archive %d: page %s is not a whole number of seconds of at least 1 minute")
+	errArchiveRetention  = faults.Safe2[int, time.Duration]("archive %d: retention %s is not a positive whole number of seconds")
+	errArchiveStepOfPage = faults.Safe3[int, time.Duration, time.Duration]("archive %d: step %s does not divide page %s")
+)
+
+const errQueueMode = faults.Type("Sink Queue: queue mode, with its check of the SQS message retention against LateLimit, is not implemented")
+
+const (
+	errSinkUnknown       = faults.Safe1[Sink]("Sink %d is neither Direct nor Queue")
+	errFlushInterval     = faults.Safe1[time.Duration]("FlushInterval %s is negative and not EveryInvocation")
+	errFlushTimeout      = faults.Safe1[time.Duration]("FlushTimeout %s is negative")
+	errWindow            = faults.Safe1[time.Duration]("Window %s is not between 0 and 300s")
+	errLateLimitNegative = faults.Safe1[time.Duration]("LateLimit %s is negative")
+)
+
+const (
+	errArchiveTwice       = faults.Safe1[int]("archive %d: id is used twice")
+	errStepNotCoarser     = faults.Safe3[int, time.Duration, time.Duration]("archive %d: step %s is not a larger multiple of the finer step %s")
+	errStepOfFinerPage    = faults.Safe3[int, time.Duration, time.Duration]("archive %d: step %s does not divide the finer page %s")
+	errRetentionNotLonger = faults.Safe3[int, time.Duration, time.Duration]("archive %d: retention %s is not above the finer retention %s")
+	errRetentionOfPage    = faults.Safe3[int, time.Duration, time.Duration]("archive %d: retention %s is not above the coarser page %s")
+	errLateLimitRetention = faults.Safe3[int, time.Duration, time.Duration]("archive %d: LateLimit %s is not below the retention %s less 1h")
+)
+
+const (
+	errTimeOutOfRange  = faults.Safe2[int, time.Time]("archive %d: time %s is before 1970 or after the last page")
+	errChunkOutOfRange = faults.Safe1[int]("chunk %d is not between 0 and 1295")
+)
 
 const (
 	errPageNotAligned    = faults.Safe2[time.Time, time.Duration]("page start %s is not a multiple of step %s")

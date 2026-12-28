@@ -12,7 +12,9 @@
 // does not compile. A schema collects the streams and checks them, and a sample
 // is one value of a stream. Rows fold samples into cells, one for each row of
 // time, stream and label. A segment is the compact form of the rows of one page
-// of time. A database name tells where samples belong.
+// of time. A database name tells where samples belong. A configuration says how
+// a deployment flushes and which archives keep the history, and an archive
+// gives the key under which the data of a timestamp is stored.
 //
 // Each stream also has a number, which stands for its URN in stored data. The
 // number is positive and unique within a schema. Declare the numbers as one
@@ -86,12 +88,42 @@
 // time grow with the length of the input, so limit the length of a segment that
 // you accept.
 //
-// Rows changes in place and needs a lock when goroutines share it. Every other
-// value of this package is immutable and safe for concurrent use. No function
-// of this package panics.
+// Config is the configuration of a deployment. A field that is zero takes its
+// default, so Config{} is the default configuration, and the FlushInterval
+// EveryInvocation flushes on every invocation. Resolve returns the
+// configuration with every default filled in and refuses one that would lose
+// data. Archive.At gives the slot of a timestamp: its page number, row, sort
+// key and expiry:
+//
+//	config, err := unwatch.Config{FlushInterval: 5 * time.Minute}.Resolve()
+//	if err != nil {
+//		return err
+//	}
+//
+//	at := time.Date(2026, 12, 28, 9, 5, 20, 0, time.UTC)
+//	slot, err := config.Archives[0].At(at)
+//	if err != nil {
+//		return err
+//	}
+//
+//	key, err := slot.SortKey(0)
+//	if err != nil {
+//		return err
+//	}
+//
+//	fmt.Println(slot.Page(), slot.Row(), key, slot.Expiry().Unix())
+//
+// It prints 499569 5 00apgx00 1798624800. A sort key is permanent once stored.
+// A change of the Step or Page of an archive needs a new ID.
+//
+// Every value of this package is immutable and safe for concurrent use, except
+// Rows and Config. Rows changes in place and needs a lock when goroutines share
+// it. The owner of a Config can change its fields, and its copies share the
+// list of archives; Resolve only reads them, and goroutines may share a Config
+// while nobody changes it. No function of this package panics.
 //
 // Not implemented yet: recording of samples, removal of duplicates, segment
 // ids, storage of segments, the carrier payload of rows of absolute time,
-// percentiles and other read functions, slog attributes and the OpenTelemetry
-// mapping.
+// percentiles and other read functions, slog attributes, the OpenTelemetry
+// mapping, queue mode, the serialised configuration and read-only archives.
 package unwatch
