@@ -87,7 +87,7 @@ func described(t *testing.T, stream unwatch.Stream, expected expectedStream) {
 func TestSchemaHoldsStreamsInOrder(t *testing.T) {
 	t.Parallel()
 
-	schema, err := Schema()
+	schema, err := gatewaySchema()
 	streams := streamsOf(t, schema, err, 4)
 
 	for i, expected := range []expectedStream{
@@ -310,7 +310,7 @@ func TestSchemaDoesNotChange(t *testing.T) {
 func TestSchemaIsSharedByGoroutines(t *testing.T) {
 	t.Parallel()
 
-	schema, err := Schema()
+	schema, err := gatewaySchema()
 	streamsOf(t, schema, err, 4)
 
 	var group sync.WaitGroup

@@ -9,6 +9,7 @@
 package unwatch_test
 
 import (
+	"encoding/hex"
 	stderrors "errors"
 	"fmt"
 	"time"
@@ -46,7 +47,7 @@ type (
 	Instance struct{}
 )
 
-func Schema() (unwatch.Schema, error) {
+func gatewaySchema() (unwatch.Schema, error) {
 	return unwatch.NewSchema(requests, errors, latency, storage)
 }
 
@@ -68,7 +69,7 @@ func Example() {
 }
 
 func ExampleNewSchema() {
-	schema, err := Schema()
+	schema, err := gatewaySchema()
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -225,6 +226,97 @@ func printRows(rows *unwatch.Rows) {
 			fmt.Println("bucket", index, count)
 		}
 	}
+}
+
+func ExampleSchema_Encode() {
+	schema, errSchema := gatewaySchema()
+	rows, errRows := unwatch.NewRows(time.Minute)
+	if errSchema != nil || errRows != nil {
+		fmt.Println(errSchema, errRows)
+		return
+	}
+
+	at := time.Date(2026, 12, 28, 9, 5, 1, 0, time.UTC)
+	query := latency.With("query")
+	for _, sample := range []unwatch.Sample{
+		requests.Add(1), requests.Add(1), requests.Add(1), errors.Add(1),
+		query.Observe(98), query.Observe(120), query.Observe(410),
+	} {
+		rows.Add(sample, at)
+	}
+	rows.Add(requests.Add(1), at.Add(time.Minute))
+	rows.Add(query.Observe(105), at.Add(time.Minute))
+
+	segment, err := schema.Encode(rows, time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Printf("%d bytes\n% x\n", len(segment), segment)
+	// Output:
+	// 35 bytes
+	// 01 05 03 02 03 04 01 07 01 03 f4 04 62 b8 02 03 34 01 03 01 0e 01 01 02 02 01 07 01 01 69 69 00 01 35 01
+}
+
+func ExampleSchema_Decode() {
+	schema, errSchema := gatewaySchema()
+	segment, errHex := hex.DecodeString("01" +
+		"0503" + "0203" + "0401" + "070103f40462b802" + "03340103010e01" +
+		"0102" + "0201" + "07010169690001" + "3501")
+	if errSchema != nil || errHex != nil {
+		fmt.Println(errSchema, errHex)
+		return
+	}
+
+	page := time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
+	rows, err := schema.Decode(segment, page, time.Minute)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	for cell := range rows.Cells() {
+		fmt.Println(cell.Row().Format("15:04"), cell.Number(), cell.Type(), cell.Sum(), cell.Count())
+	}
+	// Output:
+	// 09:05 1 counter 3 0
+	// 09:05 2 counter 1 0
+	// 09:05 3 histogram 628 3
+	// 09:06 1 counter 1 0
+	// 09:06 3 histogram 105 1
+}
+
+func ExampleSchema_Decode_malformed() {
+	schema, errSchema := gatewaySchema()
+	cut, errHex := hex.DecodeString("01050302030401070103")
+	if errSchema != nil || errHex != nil {
+		fmt.Println(errSchema, errHex)
+		return
+	}
+
+	page := time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
+	rows, err := schema.Decode(cut, page, time.Minute)
+
+	fmt.Println(rows == nil, stderrors.Is(err, unwatch.ErrMalformedSegment))
+	// Output:
+	// true true
+}
+
+func ExampleSchema_Decode_unknownStream() {
+	older, errSchema := unwatch.NewSchema(requests, errors)
+	segment, errHex := hex.DecodeString("01" +
+		"0503" + "0203" + "0401" + "070103f40462b802" + "03340103010e01")
+	if errSchema != nil || errHex != nil {
+		fmt.Println(errSchema, errHex)
+		return
+	}
+
+	page := time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
+	rows, err := older.Decode(segment, page, time.Minute)
+
+	fmt.Println(rows == nil, stderrors.Is(err, unwatch.ErrUnknownStream))
+	// Output:
+	// true true
 }
 
 func ExampleNewRows() {

@@ -90,6 +90,11 @@ func (c Cell) Number() int {
 
 // Label returns the position of the label in Stream.Labels, where 0 is other.
 // For a cell without a label it returns 0 and false. Every type has it.
+//
+// A cell of rows that Schema.Decode returned, also after Merge or Coarsen, may
+// hold an index for which Stream.Labels has no position, because a newer schema
+// wrote the segment. Check the index against the length of Stream.Labels before
+// you use it to index that slice.
 func (c Cell) Label() (index int, labelled bool) {
 	if c.key.kind == "" || c.key.label < 0 {
 		return 0, false

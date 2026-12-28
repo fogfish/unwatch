@@ -65,9 +65,13 @@ type CounterStream[N, S any] struct{ desc description }
 //		numErrors
 //	)
 //
-// Add a new constant only at the end of the block, and keep the place of a
-// retired stream as _, so that no number changes or is used again. NewSchema
-// cannot detect either.
+// Add a new constant only at the end of the block, so that no number changes or
+// is used again. NewSchema cannot detect either.
+//
+// A stream stays declared, with its type, until the last segment that holds it
+// has expired, also when nothing records it any more, because Schema.Decode
+// refuses a whole segment with a number that the schema does not have. Only
+// then remove the stream from the schema and replace its constant by _.
 func Counter[N, S any](number int) CounterStream[N, S] {
 	return CounterStream[N, S]{desc: description{number: number}}
 }
