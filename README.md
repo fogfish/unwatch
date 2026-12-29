@@ -157,7 +157,7 @@ func Log(ctx context.Context, rec *unwatch.Recorder, tenant unwatch.Database) {
 }
 ```
 
-Samples are recorded also when the level of the record is not logged. `Database` replaces the databases of the context; give it to `log.With` to name them once for a logger. The handler does not flush, so keep the flushes above or the [middleware](#lambda). [`example/slog`](example/slog/main.go) is a complete program that connects the library once and then calls only the logger. It records and reads back counters, histograms and gauges, with labels and without: `go run ./example/slog`.
+Samples are recorded also when the level of the record is not logged. Keep this handler outermost: a handler around it that drops records drops their samples too. `Database` replaces the databases of the context; give it to `log.With` to name them once for a logger. The handler does not flush, so keep the flushes above or the [middleware](#lambda). [`example/slog`](example/slog/main.go) is a complete program that connects the library once and then calls only the logger. It records and reads back counters, histograms and gauges, with labels and without: `go run ./example/slog`.
 
 ### Lambda
 
