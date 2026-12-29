@@ -33,10 +33,11 @@ created: 2026-12-29
   	Config        unwatch.Config        // the same value the client gives to its Recorder and Reader
   	TableName     string                // default: named by CloudFormation
   	RemovalPolicy awscdk.RemovalPolicy  // of the table and the bucket; default RETAIN
+  	Alarm         bool                  // create the CloudWatch alarm; default false
   }
 
   func (*Infrastructure) Table() awsdynamodb.ITable
-  func (*Infrastructure) Alarm() awscloudwatch.Alarm          // the client attaches its own action
+  func (*Infrastructure) Alarm() awscloudwatch.Alarm          // nil unless Props.Alarm; the client attaches its own action
   func (*Infrastructure) GrantWrite(grantee awsiam.IGrantable) // dynamodb:UpdateItem, for Recorders
   func (*Infrastructure) GrantRead(grantee awsiam.IGrantable)  // dynamodb:Query, for Readers
   ```
@@ -50,7 +51,7 @@ created: 2026-12-29
   | Lambda function | `scud.FunctionGoProps` with `SourceCodeModule` `github.com/fogfish/unwatch` and `SourceCodeLambda` `internal/cmd/consolidator`; the table name, the archives and the schema in its environment |
   | Event source mapping | `TRIM_HORIZON`, `ReportBatchItemFailures`, `BisectBatchOnError`, bounded retries and a maximum record age below the 24 h that the stream keeps a record |
   | S3 bucket | the on-failure destination, which receives the complete record; public access blocked, encrypted, TLS enforced |
-  | CloudWatch alarm | at least one record delivered to the on-failure destination, or dropped. It needs the `EventCount` metrics of the mapping switched on |
+  | CloudWatch alarm, optional | created only with `Props.Alarm`: at least one record delivered to the on-failure destination, or dropped. It needs the `EventCount` metrics of the mapping, which are switched on only together with it |
   | IAM | the function may only call `dynamodb:UpdateItem` on the table, besides what the stream, its logs and the bucket need |
 
   The filter of the mapping admits only TTL deletions of the archives that have a coarser one. The archive ids come from `Config`, not from the defaults:
@@ -63,7 +64,7 @@ created: 2026-12-29
 
   Here `suffix` is the sort key, and `prefix` is the operator of the filter and not the partition key.
 
-  With a single archive there is nothing to consolidate, so only the table is created. `Alarm` then returns nil, and the GoDoc says so.
+  With a single archive there is nothing to consolidate, so only the table is created, also with `Props.Alarm`. `Infrastructure.Alarm` then returns nil, and the GoDoc says so.
 * **Consolidator**, for each record of a batch:
   1. Ignore a record that is not a TTL deletion or is of the coarsest archive, also when the filter let it through.
   2. Read the old image into a `Chunk` under the same rules as `store/ddb`. The event types of `aws-lambda-go` are not those of the AWS SDK, so convert them and do not write a second set of rules.
@@ -86,13 +87,14 @@ created: 2026-12-29
   * [storage.page], [storage.dynamodb] and [example.item]: the key names `prefix` and `suffix`, and the item sizes that follow from them.
   * [arch.packages]: `iac` is a package of the root module; the program of the consolidator.
   * [config.source]: only the consolidator gets its settings from the environment. The client's functions share the Go value of `Config` and the schema with the CDK app, because the library does not read the environment (Principle X). The serialised form of the archives and the schema.
-  * [storage.consolidation]: the choice of the target chunk, a source page that spans several target pages, and what happens to a record that cannot be consolidated.
-  * [arch.failure]: the bounded retries, the bucket and the alarm.
+  * [storage.consolidation]: the choice of the target chunk, a source page that spans several target pages, what happens to a record that cannot be consolidated, and that the alarm is optional while the on-failure destination is not.
+  * [arch.failure]: the bounded retries, the bucket and the optional alarm.
   * [arch.glossary]: consolidator, infrastructure and every new exported identifier.
 * **Done when**:
-  * a synthesised stack of `iac.New` holds the resources above with these properties, checked with the `assertions` package of CDK, and the filter holds the ids of a custom `Config`;
+  * a synthesised stack of `iac.New` holds the resources above, except the optional alarm, with these properties, checked with the `assertions` package of CDK, and the filter holds the ids of a custom `Config`;
   * the table that is synthesised has the keys `prefix` and `suffix` and the TTL attribute `t`, and one test checks them against the requests that `store/ddb` sends;
   * `store/ddb` passes the conformance suite with these keys, reports 81 bytes for the item of [example.item], and `store/mem` reports the same;
+  * by default the stack has no alarm and no `EventCount` metrics, and `Alarm` returns nil; with `Props.Alarm` it has both;
   * an invalid `Config`, a schema without streams and settings above 4 KB are errors at synthesis;
   * two constructs in one stack synthesise with different function names;
   * a separate client module in `testdata`, tidied and with its `go.sum`, synthesises the construct, which includes the build of the function;
