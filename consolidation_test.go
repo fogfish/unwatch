@@ -202,7 +202,7 @@ func TestReaderIgnoresTheSourceChunkOfASegment(t *testing.T) {
 // weekOfSamples spreads five samples about every 3 hours over the last 7 days.
 func weekOfSamples() []record {
 	step := 3*time.Hour + 7*time.Minute + 13*time.Second
-	query := latency.With("query")
+	query := latency.By.Query
 	found := [][]record{}
 	for k := range int64(54) {
 		found = append(found, recordsAt(exampleTime.Add(-time.Duration(k)*step),
@@ -217,7 +217,7 @@ func weekOfSamples() []record {
 func weekQueries() []unwatch.Query {
 	return slices.Concat(
 		asking(unwatch.Query{Stream: requests}, counterFunctions()),
-		asking(unwatch.Query{Stream: latency.With("query")}, histogramFunctions()),
+		asking(unwatch.Query{Stream: latency.By.Query}, histogramFunctions()),
 		asking(unwatch.Query{Stream: storage}, gaugeFunctions()),
 		asking(unwatch.Query{Stream: queued}, gaugeFunctions()),
 	)
@@ -233,7 +233,7 @@ func holdsTheWeek(t *testing.T, setup readerSetup) {
 	t.Helper()
 
 	added := fetched(t, setup, lastWeek(unwatch.Query{Stream: requests, Func: unwatch.Sum}))
-	observed := fetched(t, setup, lastWeek(unwatch.Query{Stream: latency.With("query"), Func: unwatch.Sum}))
+	observed := fetched(t, setup, lastWeek(unwatch.Query{Stream: latency.By.Query, Func: unwatch.Sum}))
 	levels := fetched(t, setup, lastWeek(unwatch.Query{Stream: storage, Func: unwatch.Last}))
 	it.Then(t).Must(it.Equal(len(levels), 673))
 
@@ -299,7 +299,7 @@ func TestReaderCountsOnceWhatIsConsolidatedBetweenTwoRequests(t *testing.T) {
 	ran, errHook := 0, error(nil)
 	setup.store.after[0] = func() {
 		ran++
-		errHook = consolidateInto(setup.store.Memory, setup.store, finest(), quarter(), acme(), clock(8, 0, 0))
+		errHook = consolidateInto(setup.store.Store, setup.store, finest(), quarter(), acme(), clock(8, 0, 0))
 	}
 	series := fetched(t, setup, summedRequests(4))
 

@@ -23,6 +23,7 @@ import (
 	"github.com/fogfish/unwatch"
 	"github.com/fogfish/unwatch/internal/storetest"
 	"github.com/fogfish/unwatch/sink/direct"
+	"github.com/fogfish/unwatch/store/mem"
 )
 
 type (
@@ -33,14 +34,16 @@ type (
 	Fleet    struct{}
 )
 
+var gateway unwatch.Domain[Gateway]
+
 const (
 	numRequests = iota + 1
 	numLatency
 )
 
 var (
-	requests = unwatch.Counter[Gateway, Requests](numRequests)
-	latency  = unwatch.Histogram[Gateway, Latency](numLatency, unwatch.Millisecond)
+	requests = gateway.Counter[Requests](numRequests)
+	latency  = gateway.Histogram[Latency](numLatency, unwatch.Millisecond)
 )
 
 const errStore = faults.Type("store is down")
@@ -197,7 +200,7 @@ type fixture struct {
 }
 
 func assembled(config unwatch.Config) (fixture, error) {
-	memory, errMemory := storetest.NewMemory(config)
+	memory, errMemory := mem.New(config)
 	schema, errSchema := unwatch.NewSchema(requests, latency)
 	store := storetest.Observe(memory)
 	sink, errSink := direct.New(store, "env-1", config)

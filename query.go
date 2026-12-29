@@ -34,15 +34,27 @@ func (s HistogramStream[N, S]) selected() selection {
 	return s.unlabelled()
 }
 
-func (s CounterSelection) selected() selection {
+func (s LabelledCounter[N, S, L]) selected() selection {
+	return s.unlabelled()
+}
+
+func (s LabelledGauge[N, S, L]) selected() selection {
+	return s.unlabelled()
+}
+
+func (s LabelledHistogram[N, S, L]) selected() selection {
+	return s.unlabelled()
+}
+
+func (s Counter) selected() selection {
 	return s.of
 }
 
-func (s GaugeSelection) selected() selection {
+func (s Gauge) selected() selection {
 	return s.of
 }
 
-func (s HistogramSelection) selected() selection {
+func (s Histogram) selected() selection {
 	return s.of
 }
 
@@ -51,7 +63,7 @@ func (s HistogramSelection) selected() selection {
 // does. Reader.Fetch checks it, returns an error for what it refuses and does
 // not keep it.
 type Query struct {
-	// Stream is a declared stream, or With of it.
+	// Stream is a declared stream, or one label of it.
 	Stream selectable
 	// Func is what each point shows.
 	Func Func

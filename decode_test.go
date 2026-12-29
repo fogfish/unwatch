@@ -103,9 +103,9 @@ func wideSample(random *rand.Rand) unwatch.Sample {
 	positive := random.Int63() >> random.Intn(63)
 
 	return pick(random, []unwatch.Sample{
-		requests.Add(positive), requests.With("cli").Add(positive), errors.Add(positive),
-		latency.Observe(positive), latency.With("query").Observe(positive), latency.With("delete").Observe(positive),
-		storage.Observe(level), storage.With("disk").Observe(level),
+		requests.Add(positive), bareRequests.Match("cli").Add(positive), errors.Add(positive),
+		latency.Observe(positive), latency.By.Query.Observe(positive), latency.Match("delete").Observe(positive),
+		storage.Observe(level), bareStorage.Match("disk").Observe(level),
 	})
 }
 
@@ -268,16 +268,16 @@ func mistaken(t *testing.T) []unwatch.Schema {
 	t.Helper()
 
 	first, errFirst := unwatch.NewSchema(
-		unwatch.Gauge[Gateway, Requests](numRequests, unwatch.Item),
-		unwatch.Histogram[Gateway, Errors](numErrors, unwatch.Item),
-		unwatch.Counter[Gateway, Latency](numLatency),
+		gateway.Gauge[Requests](numRequests, unwatch.Item),
+		gateway.Histogram[Errors](numErrors, unwatch.Item),
+		gateway.Counter[Latency](numLatency),
 		storage,
 	)
 	second, errSecond := unwatch.NewSchema(
-		unwatch.Histogram[Gateway, Requests](numRequests, unwatch.Item),
-		unwatch.Gauge[Gateway, Errors](numErrors, unwatch.Item),
-		unwatch.Gauge[Gateway, Latency](numLatency, unwatch.Millisecond),
-		unwatch.Counter[Gateway, Storage](numStorage),
+		gateway.Histogram[Requests](numRequests, unwatch.Item),
+		gateway.Gauge[Errors](numErrors, unwatch.Item),
+		gateway.Gauge[Latency](numLatency, unwatch.Millisecond),
+		gateway.Counter[Storage](numStorage),
 	)
 	it.Then(t).Must(it.Nil(errFirst), it.Nil(errSecond))
 

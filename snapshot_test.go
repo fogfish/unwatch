@@ -27,8 +27,8 @@ func dashboard(t *testing.T) readerSetup {
 	at := clock(8, 0, 10)
 
 	return observedAt(t,
-		record{requests.Add(1), at}, record{errors.Add(1), at}, record{calls.With("read").Add(2), at},
-		record{latency.Observe(10), at}, record{latency.With("query").Observe(20), at},
+		record{requests.Add(1), at}, record{errors.Add(1), at}, record{calls.By.Read.Add(2), at},
+		record{latency.Observe(10), at}, record{latency.By.Query.Observe(20), at},
 		record{transactions.Observe(40), at}, record{transactions.Observe(45), clock(8, 30, 0)},
 		record{storage.Observe(100), clock(8, 0, 0).Add(-22 * time.Hour)},
 		record{storage.Observe(130), clock(8, 30, 0)}, record{queued.Observe(3), clock(7, 57, 0)},
@@ -40,7 +40,7 @@ func everyQuery() []unwatch.Query {
 	found := [][]unwatch.Query{}
 	for _, query := range []unwatch.Query{
 		{Stream: requests}, {Stream: errors}, {Stream: calls},
-		{Stream: calls.With("read")}, {Stream: calls.With("write")},
+		{Stream: calls.By.Read}, {Stream: calls.By.Write},
 	} {
 		found = append(found, asking(query, counterFunctions()))
 	}
@@ -48,8 +48,8 @@ func everyQuery() []unwatch.Query {
 		found = append(found, asking(query, gaugeFunctions()))
 	}
 	for _, query := range []unwatch.Query{
-		{Stream: latency}, {Stream: latency.With("query")},
-		{Stream: latency.With("mutate")}, {Stream: latency.With("other")},
+		{Stream: latency}, {Stream: latency.By.Query},
+		{Stream: latency.By.Mutate}, {Stream: latency.Match("other")},
 	} {
 		found = append(found, asking(query, histogramFunctions()))
 	}

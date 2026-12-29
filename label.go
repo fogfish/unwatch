@@ -23,9 +23,9 @@ func table(declared []string) []string {
 	return slices.Concat([]string{other}, declared)
 }
 
-func resolve(declared []string, values ...string) string {
-	if len(values) == 1 && valid(values[0]) && slices.Contains(declared, values[0]) {
-		return values[0]
+func resolve(declared []string, label string) string {
+	if valid(label) && slices.Contains(declared, label) {
+		return label
 	}
 
 	return other

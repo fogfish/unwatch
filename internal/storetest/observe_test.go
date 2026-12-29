@@ -21,6 +21,7 @@ import (
 	"github.com/fogfish/it/v2"
 	"github.com/fogfish/unwatch"
 	"github.com/fogfish/unwatch/internal/storetest"
+	"github.com/fogfish/unwatch/store/mem"
 )
 
 type Tenant struct{}
@@ -36,7 +37,7 @@ func tenant() unwatch.Database {
 func observed(t *testing.T) (*storetest.Observer, unwatch.Store) {
 	t.Helper()
 
-	memory, err := storetest.NewMemory(unwatch.Config{})
+	memory, err := mem.New(unwatch.Config{})
 	it.Then(t).Must(it.Nil(err))
 
 	return storetest.Observe(memory), memory

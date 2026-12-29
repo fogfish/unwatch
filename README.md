@@ -1,7 +1,7 @@
 # unwatch
 Round-Robin Database and Observability for Serverless Applications
 
-`unwatch` is a Go library. Today it declares the metric streams of an application as typed values, identifies each one by a URN, checks them into a schema, makes samples, aggregates them into rows of time, encodes those rows as compact segments and names the database that samples belong to. It also checks the configuration of a deployment, derives the page key under which the data of a timestamp is stored, and keeps segments under such keys in a store: one `Store` interface, with an implementation on DynamoDB. Its `Recorder` collects the samples of an environment in memory and writes them to the store about once a minute, and its `Reader` turns what the store holds into series: rates, sums, averages, percentiles and the values of gauges over a range of time. In a Lambda function the middleware of package `unwatch/lambda` flushes the `Recorder`, so that the application does not.
+`unwatch` is a Go library. Today it declares the metric streams of an application as typed values, identifies each one by a URN, checks them into a schema, makes samples, aggregates them into rows of time, encodes those rows as compact segments and names the database that samples belong to. It also checks the configuration of a deployment, derives the page key under which the data of a timestamp is stored, and keeps segments under such keys in a store: one `Store` interface, with an implementation on DynamoDB and one in memory. Its `Recorder` collects the samples of an environment in memory and writes them to the store about once a minute, and its `Reader` turns what the store holds into series: rates, sums, averages, percentiles and the values of gauges over a range of time. In a Lambda function the middleware of package `unwatch/lambda` flushes the `Recorder`, so that the application does not.
 
 ## Installation
 
@@ -9,11 +9,23 @@ Round-Robin Database and Observability for Serverless Applications
 go get github.com/fogfish/unwatch
 ```
 
-The supported Go versions are 1.26 and 1.27.
+Go 1.27 or later is required, because the declaration of streams uses generic methods.
+
+## Tour
+
+[`example/tour`](example/tour/main.go) is a program that shows the features of the library. It needs no AWS account: it plays three hours of traffic on a simulated clock, writes it to a store in memory and reads it back.
+
+```sh
+git clone https://github.com/fogfish/unwatch
+cd unwatch
+go run ./example/tour
+```
+
+It declares a schema, records through the direct sink for two tenants and their fleet, looks into the stored chunks, prints a dashboard with a quiet period and an incident, and shows how the step of a series is chosen and what the `Recorder` drops.
 
 ## Quick start
 
-Two Go types name a stream, the namespace and the stream itself, so a misspelt name does not compile.
+Two Go types name a stream, the namespace and the stream itself, so a misspelt name does not compile. A `Domain` is the namespace and declares its streams. The labels of a stream are the fields of a struct, so a misspelt label does not compile either.
 
 ```go
 package main
@@ -37,6 +49,14 @@ type (
 
 type Tenant struct{}
 
+// Operations are the labels of latency. Add new ones at the end only.
+type Operations struct {
+	Query  unwatch.Histogram
+	Mutate unwatch.Histogram
+}
+
+var gateway unwatch.Domain[Gateway]
+
 // The number of each stream, unique in the schema. Add new ones at the end only.
 const (
 	numRequests = iota + 1
@@ -46,10 +66,10 @@ const (
 )
 
 var (
-	requests = unwatch.Counter[Gateway, Requests](numRequests)
-	errors   = unwatch.Counter[Gateway, Errors](numErrors)
-	latency  = unwatch.Histogram[Gateway, Latency](numLatency, unwatch.Millisecond).Labels("query", "mutate")
-	storage  = unwatch.Gauge[Gateway, Storage](numStorage, unwatch.Byte).Heartbeat(24 * time.Hour)
+	requests = gateway.Counter[Requests](numRequests)
+	errors   = gateway.Counter[Errors](numErrors)
+	latency  = gateway.HistogramBy[Latency, Operations](numLatency, unwatch.Millisecond)
+	storage  = gateway.Gauge[Storage](numStorage, unwatch.Byte).Heartbeat(24 * time.Hour)
 )
 
 func Schema() (unwatch.Schema, error) {
@@ -67,7 +87,7 @@ func main() {
 		fmt.Println(stream.URN(), stream.Number(), stream.Type(), stream.Unit(), stream.Labels())
 	}
 
-	sample := latency.With("query").Observe(12)
+	sample := latency.By.Query.Observe(12)
 	fmt.Println(sample.URN(), sample.Value(), sample.Valid())
 
 	tenant := unwatch.DB(gold.ToIRI[Tenant]("acme"))
@@ -77,7 +97,7 @@ func main() {
 
 ### Record and write
 
-A `Recorder` holds the samples of one environment, such as one Lambda instance, in memory and sends them through a sink. The sink of package `sink/direct` writes each segment to a `Store` with one update. You supply the store, such as the one of [Storage](#storage). Add these functions to the program above, with the imports `context` and `github.com/fogfish/unwatch/sink/direct`:
+A `Recorder` holds the samples of one environment, such as one Lambda instance, in memory and sends them through a sink. The sink of package `sink/direct` writes each segment to a `Store` with one update. You supply the store, such as one of [Storage](#storage). Add these functions to the program above, with the imports `context` and `github.com/fogfish/unwatch/sink/direct`:
 
 ```go
 // Setup makes the Recorder of one environment. Call it once. The name of the
@@ -101,7 +121,7 @@ func Setup(store unwatch.Store, environment string) (*unwatch.Recorder, error) {
 // Handle serves one request of a tenant.
 func Handle(ctx context.Context, rec *unwatch.Recorder, tenant unwatch.Database) {
 	wait := rec.FlushIfDue(ctx)
-	rec.Record(unwatch.WithDatabase(ctx, tenant), requests.Add(1), latency.With("query").Observe(12))
+	rec.Record(unwatch.WithDatabase(ctx, tenant), requests.Add(1), latency.By.Query.Observe(12))
 	wait()
 	rec.FlushIfEveryCall(ctx)
 }
@@ -120,6 +140,24 @@ The application starts every flush, and in a Lambda function the [middleware](#l
 - `Flush`, at shutdown, sends everything that is left and is the only one that returns an error.
 
 A flush ends within `FlushTimeout`, 1 s by default, when the store respects its context. What did not arrive is kept and sent again, unchanged, by the next flush that sends. At most `MemoryCap` rows, 10,000 by default, wait to be sent. `rec.Drops()` counts what was dropped: invalid, undeclared and unbound samples, and rows that were late or beyond the memory cap.
+
+### Log with slog
+
+Package `unwatch/slog` records metrics through `log/slog`, so the application calls one API for logs and metrics. Its handler gives the samples of a log record to the `Recorder` and passes the rest to your own handler. Add this function to the program above, with the imports `context`, `log/slog`, `os` and `unwatchslog "github.com/fogfish/unwatch/slog"`:
+
+```go
+func Log(ctx context.Context, rec *unwatch.Recorder, tenant unwatch.Database) {
+	log := slog.New(unwatchslog.NewHandler(slog.NewJSONHandler(os.Stdout, nil), rec))
+
+	log.InfoContext(ctx, "request",
+		unwatchslog.Metrics(requests.Add(1), latency.By.Query.Observe(12)),
+		unwatchslog.Database(tenant),
+		slog.String("op", "query"),
+	)
+}
+```
+
+Samples are recorded also when the level of the record is not logged. `Database` replaces the databases of the context; give it to `log.With` to name them once for a logger. The handler does not flush, so keep the flushes above or the [middleware](#lambda). [`example/slog`](example/slog/main.go) is a complete program that connects the library once and then calls only the logger. It records and reads back counters, histograms and gauges, with labels and without: `go run ./example/slog`.
 
 ### Lambda
 
@@ -198,7 +236,7 @@ func Report(ctx context.Context, store unwatch.Store, db unwatch.Database) error
 	from := to.Add(-time.Hour)
 
 	series, err := reader.Fetch(ctx, db, unwatch.Query{
-		Stream: latency.With("query"), Func: unwatch.P99,
+		Stream: latency.By.Query, Func: unwatch.P99,
 		From: from, To: to, MaxPoints: 500,
 	})
 	if err != nil {
@@ -216,7 +254,7 @@ func Report(ctx context.Context, store unwatch.Store, db unwatch.Database) error
 	if err != nil {
 		return err
 	}
-	slowest, err := snapshot.Series(latency.With("query"), unwatch.P99)
+	slowest, err := snapshot.Series(latency.By.Query, unwatch.P99)
 	if err != nil {
 		return err
 	}
@@ -246,6 +284,16 @@ The number of a stream stands for its URN in stored data. It is positive and uni
 
 A stream stays declared, with its type, until the last segment that holds it has expired, also when nothing records it any more, because `Schema.Decode` refuses a whole segment with a number that the schema does not have. Only then remove the stream from the schema and replace its constant by `_`.
 
+### Labels
+
+`CounterBy`, `GaugeBy` and `HistogramBy` declare a stream with labels. Each label is a stream of its own, and `By` has one field for each: `latency.By.Query.Observe(12)`. `latency.Observe(12)` records without a label.
+
+- **A name known only at run time**, such as an error code, goes through `Match`: `latency.Match(op).Observe(12)`. A name that is not a label is recorded as `other`, so it cannot add streams without limit.
+- **The name of a label** is the name of its field in lower case. A tag sets another one: `` GiftCard unwatch.Counter `unwatch:"gift-card"` ``.
+- **The order of the fields is permanent**, because stored data holds the position of a label. Add a new field only at the end, and replace a removed one by a field `_` of the same type. `NewSchema` cannot detect a changed order.
+
+`NewSchema` refuses labels that are not a struct, and a field that is not exported or not a `Counter`, `Gauge` or `Histogram` as the stream needs.
+
 ### Aggregation
 
 `Rows` fold samples into cells, one for each row of one step, stream and label. `Add` puts a sample into the row that holds its time and ignores an invalid sample. `Merge` unites the `Rows` of many writers that have the same step, in any order and grouping. `Coarsen` makes new `Rows` of a longer step, and `Cells` reads them. `Rows` change in place, so guard them with a lock when goroutines share them. Add this function to the program above and call it from `main`:
@@ -262,7 +310,7 @@ func Aggregate() error {
 	}
 
 	at := time.Date(2026, 12, 28, 9, 5, 0, 0, time.UTC)
-	query := latency.With("query")
+	query := latency.By.Query
 
 	first.Add(requests.Add(3), at)
 	first.Add(errors.Add(1), at)
@@ -425,6 +473,16 @@ func Persist(ctx context.Context, client *dynamodb.Client, segment []byte) error
 }
 ```
 
+The store of package `store/mem` keeps the segments in the memory of the process, for the tests of your application, for local development and to study the library. It takes the place of the DynamoDB store wherever a `Store` is asked for, passes the same conformance suite and reports the same item sizes:
+
+```go
+func Local(config unwatch.Config) (unwatch.Store, error) {
+	return mem.New(config)
+}
+```
+
+It is not for production: the segments are lost when the process ends and are never deleted before that. It does not emulate the throttling, the eventually consistent reads or the item size limit of DynamoDB.
+
 The API reference is on [pkg.go.dev](https://pkg.go.dev/github.com/fogfish/unwatch).
 
 ## Releases
@@ -439,12 +497,10 @@ A push to `main` that changes a Go file, `go.mod` or `go.sum` since the last rel
 - the queue sink of queue mode: a `Config` with the sink `Queue` is refused with `ErrNotImplemented`
 - the carrier sink
 - `Drain` and `Absorb`
-- the slog handler, and with it the explicit database of a sample
 - `WrapCarrier` and the `Carrier` type of package `lambda`
 - flushing after the response through a Lambda extension: every flush is joined before the return
 - deployment with CDK: the example function is compiled and not deployed
 - the carrier payload of rows of absolute time
-- slog attributes
 - OpenTelemetry mapping
 - the serialised form of the configuration for the environment variable
 - read-only archives kept after a change of step or page

@@ -78,7 +78,7 @@ RRDtool assumes one writer, a local file and regular polling. Lambda has many sh
 | `Gauge` | `GAUGE` | sum, count, min, max, last | storage size, queue depth |
 | `Histogram` | none | count, sum, min, max, buckets | latency with any percentile, such as p50, p99, p999 |
 
-**Values are 64-bit integers in the declared unit**, such as milliseconds, bytes or items. Integers encode compactly and add up without rounding. A fraction needs a finer unit: microseconds, or per mille for a ratio. Counters and histograms accept values of zero or more; gauges may be negative.
+**Values are 64-bit integers in the declared unit**, such as milliseconds, bytes or items. Integers encode compactly and add up without rounding. A fraction needs a finer unit: microseconds, cents for money, or per mille for a ratio. Counters and histograms accept values of zero or more; gauges may be negative.
 
 **Rates are computed on read, never recorded.** RPS is a count divided by the step, and throughput is a byte sum divided by the step. A histogram already contains the count and the sum, so it needs no counter beside it.
 
@@ -516,7 +516,7 @@ The store is built on `github.com/fogfish/dynamo/v4`, and identities on `github.
 
 ```go
 series, err := reader.Fetch(ctx, db, unwatch.Query{
-	Stream: latency.With("query"), Func: unwatch.P99, // = unwatch.Quantile(0.99)
+	Stream: latency.By.Query, Func: unwatch.P99, // = unwatch.Quantile(0.99)
 	From: from, To: to, MaxPoints: 500,
 })
 ```
@@ -576,7 +576,7 @@ type Point struct {
 <a id="schema.streams"></a>
 ## 8. Schema and cardinality
 
-**A stream is identified by a URN**, built with `gold` as `urn:{namespace}:{stream}:{label}`. The namespace and the stream are Go types, so a mistake is a compile error.
+**A stream is identified by a URN**, built with `gold` as `urn:{namespace}:{stream}:{label}`. The namespace and the stream are Go types and a label is a field of a struct, so a mistake is a compile error.
 
 ```go
 type Gateway struct{} // namespace: the application
@@ -588,21 +588,28 @@ type (
 	Storage  struct{}
 )
 
+type Operations struct { // the labels of latency
+	Query  unwatch.Histogram
+	Mutate unwatch.Histogram
+}
+
+var gateway unwatch.Domain[Gateway]
+
 var (
-	requests = unwatch.Counter[Gateway, Requests](1)
-	errors   = unwatch.Counter[Gateway, Errors](2)
-	latency  = unwatch.Histogram[Gateway, Latency](3, unwatch.Millisecond, unwatch.Labels("query", "mutate"))
-	storage  = unwatch.Gauge[Gateway, Storage](4, unwatch.Byte, unwatch.Heartbeat(24*time.Hour))
+	requests = gateway.Counter[Requests](1)
+	errors   = gateway.Counter[Errors](2)
+	latency  = gateway.HistogramBy[Latency, Operations](3, unwatch.Millisecond)
+	storage  = gateway.Gauge[Storage](4, unwatch.Byte).Heartbeat(24 * time.Hour)
 )
 
-latency.URN("query") // gold.URN[Gateway, Latency]: urn:gateway:latency:query
+latency.By.Query.URN() // urn:gateway:latency:query
 ```
 
 - **The URN is the identity everywhere outside a segment**: in queries, logs, errors and the read API.
 - **The number is only its encoding inside a segment**, like a field number in Protocol Buffers. A URN of about 25 bytes in every cell would multiply the size of a 50–60 byte segment and fill pages several times faster. Numbers are never reused, and the order of labels never changes; new ones are appended.
 - **Renaming a Go type changes its URN but not the stored history**, because segments hold the number. Fix a published name with `gold.Register`.
 - **All streams of a database share its pages.** Adding a stream adds bytes, not writes, until pages outgrow 1 KB. Pages then spill into more chunks, which the Reader receives in the same query (section 6.2). The cost grows slowly: 25 metrics cost 1.1–1.6 times as much as 5 (COST.md section 3.6). CloudWatch bills every metric.
-- **Labels are declared, not free-form.** A stream may have a small enumerated label, such as `op`. Undeclared values fall into `other`, which protects the 1 KB budget. **Each label value is a stream of its own**: three histograms with ten operations are thirty streams. Only the combinations used in a given minute are stored.
+- **Labels are declared, not free-form.** A stream may have a small enumerated label, such as `op`. A value known only at run time is matched by name, and undeclared values fall into `other`, which protects the 1 KB budget. **Each label value is a stream of its own**: three histograms with ten operations are thirty streams. Only the combinations used in a given minute are stored.
 - **Never put request ids, user ids or paths in labels.** They belong in logs.
 
 **Totals are ordinary databases.** To see a fleet beside its members, the application records into both, for example `tenant:acme` and `fleet:all`, by binding a request to both (section 5.7). Unwatch reserves no name and has no built-in hierarchy. The extra cost is one write per batch in queue mode, and one per environment and flush in direct mode.
@@ -669,11 +676,13 @@ Both are adapters over the Recorder.
 log := slog.New(unwatchslog.NewHandler(jsonHandler, recorder))
 
 log.InfoContext(ctx, "request",
-	requests.Add(1), latency.Observe(elapsed),
+	unwatchslog.Metrics(requests.Add(1), latency.Observe(elapsed)),
 	slog.String("op", "query"),
 )
 ```
 
+- `Metrics` makes one attribute of any number of samples. The handler also accepts a sample that is passed directly, but `go vet` reports such a call, because the argument is neither a key nor a `slog.Attr`.
+- Attributes given to `With` belong to every record of that logger: a database names the databases of each record that names none, and a sample is recorded with each record.
 - The handler records the metric attributes, removes them, and passes the rest to the next handler.
 - The database comes from `ctx` (section 5.7). The attribute `unwatchslog.Database(db)` overrides it for one record. Calls without a context, such as `log.Info`, use that attribute or the Recorder's default.
 - Metrics are recorded **even when the level is disabled**. Production can log only errors and still measure every request.
@@ -760,6 +769,9 @@ unwatch/sink/queue   SQS sink
 unwatch/sink/direct  store sink
 unwatch/sink/carrier response sink
 unwatch/store/ddb    DynamoDB store (depends on dynamo/v4)
+unwatch/store/mem    in-memory store, for tests, local development and study
+unwatch/example/tour program that shows the library on the in-memory store
+unwatch/example/slog program that records its metrics through log/slog only
 unwatch/aggregator   Lambda handler around Rows
 unwatch/consolidator Lambda handler around Rows
 unwatch/otel         separate module: OpenTelemetry exporter

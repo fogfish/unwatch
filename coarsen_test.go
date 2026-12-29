@@ -37,7 +37,7 @@ func addedToOneOnly(t *testing.T, changed, kept *unwatch.Rows) {
 	t.Helper()
 
 	before := render(snapshot(kept))
-	changed.Add(latency.With("query").Observe(98), clock(9, 5, 0))
+	changed.Add(latency.By.Query.Observe(98), clock(9, 5, 0))
 
 	it.Then(t).Should(
 		it.Equal(render(snapshot(kept)), before),

@@ -21,7 +21,7 @@ func TestURNOfDeclaredLabel(t *testing.T) {
 	t.Parallel()
 
 	it.Then(t).Should(
-		it.Equal(latency.URN("query"), "urn:gateway:latency:query"),
+		it.Equal(latency.By.Query.URN(), "urn:gateway:latency:query"),
 	)
 }
 
@@ -38,18 +38,17 @@ func TestURNWithoutLabel(t *testing.T) {
 func TestURNOfUndeclaredLabel(t *testing.T) {
 	t.Parallel()
 
-	for name, values := range map[string][]string{
-		"undeclared":   {"delete"},
-		"empty":        {""},
-		"two values":   {"query", "mutate"},
-		"another case": {"Query"},
-		"a urn":        {"urn:a:b"},
+	for name, value := range map[string]string{
+		"undeclared":   "delete",
+		"empty":        "",
+		"another case": "Query",
+		"a urn":        "urn:a:b",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			it.Then(t).Should(
-				it.Equal(latency.URN(values...), "urn:gateway:latency:other"),
+				it.Equal(latency.Match(value).URN(), "urn:gateway:latency:other"),
 			)
 		})
 	}
@@ -59,14 +58,8 @@ func TestURNOfUndeclaredLabel(t *testing.T) {
 func TestStepsLeaveTheOriginalUnchanged(t *testing.T) {
 	t.Parallel()
 
-	labelled := latency.Labels("delete")
 	written := requests.Unit(unwatch.Byte)
 	beating := storage.Heartbeat(time.Hour)
-
-	it.Then(t).Should(
-		it.Equal(labelled.URN("delete"), "urn:gateway:latency:delete"),
-		it.Equal(latency.URN("delete"), "urn:gateway:latency:other"),
-	)
 
 	before, errBefore := unwatch.NewSchema(requests, storage)
 	after, errAfter := unwatch.NewSchema(written, beating)

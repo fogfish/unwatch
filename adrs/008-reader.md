@@ -53,7 +53,7 @@ func (s Snapshot) Step() time.Duration
 
 ### External interfaces
 
-15. **The Reader needs only `Store.Range` of the port `Store` and `Config.Clock`.** It declares no new interface for consumers. `selectable`, the type of `Query.Stream`, is unexported, and only the three stream types and the three selection types implement it.
+15. **The Reader needs only `Store.Range` of the port `Store` and `Config.Clock`.** It declares no new interface for consumers. `selectable`, the type of `Query.Stream`, is unexported, and only the three stream types, their labelled forms and the types `Counter`, `Gauge` and `Histogram` of one label implement it.
 
 ## Consequences
 

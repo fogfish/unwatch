@@ -105,8 +105,8 @@ func TestSchemaRefusesDuplicateNumber(t *testing.T) {
 	t.Parallel()
 
 	schema, err := unwatch.NewSchema(
-		unwatch.Counter[Gateway, Requests](7001),
-		unwatch.Counter[Gateway, Errors](7001),
+		gateway.Counter[Requests](7001),
+		gateway.Counter[Errors](7001),
 	)
 
 	refused(t, schema, err, "urn:gateway:requests", "urn:gateway:errors", "7001")
@@ -126,7 +126,7 @@ func TestSchemaRefusesNumberNotPositive(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			schema, err := unwatch.NewSchema(unwatch.Counter[Gateway, Requests](c.number))
+			schema, err := unwatch.NewSchema(gateway.Counter[Requests](c.number))
 
 			refused(t, schema, err, "urn:gateway:requests", c.text)
 		})
@@ -137,22 +137,26 @@ func TestSchemaRefusesNumberNotPositive(t *testing.T) {
 func TestSchemaRefusesDuplicateLabel(t *testing.T) {
 	t.Parallel()
 
-	declared := unwatch.Histogram[Gateway, Latency](3, unwatch.Millisecond)
-
-	t.Run("in one step", func(t *testing.T) {
+	t.Run("by name", func(t *testing.T) {
 		t.Parallel()
 
-		schema, err := unwatch.NewSchema(declared.Labels("query", "query"))
+		schema, err := unwatch.NewSchema(gateway.CounterBy[Requests, struct {
+			Query unwatch.Counter
+			QUERY unwatch.Counter
+		}](1))
 
-		refused(t, schema, err, "urn:gateway:latency", "query")
+		refused(t, schema, err, "urn:gateway:requests", `"query"`)
 	})
 
-	t.Run("in two steps", func(t *testing.T) {
+	t.Run("by tag", func(t *testing.T) {
 		t.Parallel()
 
-		schema, err := unwatch.NewSchema(declared.Labels("query").Labels("query"))
+		schema, err := unwatch.NewSchema(gateway.CounterBy[Requests, struct {
+			Query  unwatch.Counter
+			Mutate unwatch.Counter `unwatch:"query"`
+		}](1))
 
-		refused(t, schema, err, "urn:gateway:latency", "query")
+		refused(t, schema, err, "urn:gateway:requests", `"query"`)
 	})
 }
 
@@ -160,23 +164,51 @@ func TestSchemaRefusesDuplicateLabel(t *testing.T) {
 func TestSchemaRefusesLabelNotAllowed(t *testing.T) {
 	t.Parallel()
 
-	for name, c := range map[string]struct {
-		label  string
-		quoted string
-	}{
-		"empty":    {"", `""`},
-		"colon":    {"a:b", `"a:b"`},
-		"a urn":    {"urn:a:b", `"urn:a:b"`},
-		"reserved": {"other", `"other"`},
-	} {
+	check := func(name, quoted string, schema unwatch.Schema, err error) {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			schema, err := unwatch.NewSchema(requests.Labels(c.label))
-
-			refused(t, schema, err, "urn:gateway:requests", c.quoted)
+			refused(t, schema, err, "urn:gateway:requests", quoted)
 		})
 	}
+
+	colon, errColon := unwatch.NewSchema(gateway.CounterBy[Requests, struct {
+		A unwatch.Counter `unwatch:"a:b"`
+	}](1))
+	check("colon", `"a:b"`, colon, errColon)
+
+	reserved, errReserved := unwatch.NewSchema(gateway.CounterBy[Requests, struct {
+		Other unwatch.Counter
+	}](1))
+	check("reserved", `"other"`, reserved, errReserved)
+}
+
+func TestSchemaRefusesLabelsThatAreNoSelections(t *testing.T) {
+	t.Parallel()
+
+	check := func(name, text string, schema unwatch.Schema, err error) {
+		t.Run(name, func(t *testing.T) {
+			refused(t, schema, err, "urn:gateway:requests", text)
+		})
+	}
+
+	text, errText := unwatch.NewSchema(gateway.CounterBy[Requests, string](1))
+	check("no struct", "string is not a struct", text, errText)
+
+	open, errOpen := unwatch.NewSchema(gateway.CounterBy[Requests, any](1))
+	check("interface", "is not a struct", open, errOpen)
+
+	pointer, errPointer := unwatch.NewSchema(gateway.CounterBy[Requests, *Access](1))
+	check("pointer", "is not a struct", pointer, errPointer)
+
+	kind, errKind := unwatch.NewSchema(gateway.CounterBy[Requests, Operations](1))
+	check("another type", "field Query of ", kind, errKind)
+
+	blank, errBlank := unwatch.NewSchema(gateway.CounterBy[Requests, struct{ _ int }](1))
+	check("blank of another type", "field _ of ", blank, errBlank)
+
+	hidden, errHidden := unwatch.NewSchema(gateway.CounterBy[Requests, struct {
+		query unwatch.Counter
+	}](1))
+	check("not exported", "field query of ", hidden, errHidden)
 }
 
 // Scenario 2.6 from specs/001-schema-and-stream-identity/spec.md
@@ -184,8 +216,8 @@ func TestSchemaRefusesDuplicateURN(t *testing.T) {
 	t.Parallel()
 
 	schema, err := unwatch.NewSchema(
-		unwatch.Counter[Gateway, Requests](7001),
-		unwatch.Gauge[Gateway, Requests](7002, unwatch.Item),
+		gateway.Counter[Requests](7001),
+		gateway.Gauge[Requests](7002, unwatch.Item),
 	)
 
 	refused(t, schema, err, "urn:gateway:requests", "7001", "7002")
@@ -210,20 +242,30 @@ func TestSchemaRefusesTypeWithoutName(t *testing.T) {
 		})
 	}
 
-	slice, errSlice := unwatch.NewSchema(requests, errors, unwatch.Counter[Gateway, []string](7003))
+	slice, errSlice := unwatch.NewSchema(requests, errors, gateway.Counter[[]string](7003))
 	check("slice", slice, errSlice)
 
-	generic, errGeneric := unwatch.NewSchema(requests, errors, unwatch.Counter[Gateway, Generic[int]](7003))
+	generic, errGeneric := unwatch.NewSchema(requests, errors, gateway.Counter[Generic[int]](7003))
 	check("generic", generic, errGeneric)
 
-	blank, errBlank := unwatch.NewSchema(requests, errors, unwatch.Counter[Gateway, Blank](7003))
+	blank, errBlank := unwatch.NewSchema(requests, errors, gateway.Counter[Blank](7003))
 	check("registered empty", blank, errBlank)
 
-	colon, errColon := unwatch.NewSchema(requests, errors, unwatch.Counter[Gateway, Colon](7003))
+	colon, errColon := unwatch.NewSchema(requests, errors, gateway.Counter[Colon](7003))
 	check("registered with colon", colon, errColon)
 
-	space, errSpace := unwatch.NewSchema(requests, errors, unwatch.Counter[[]string, Requests](7003))
+	space, errSpace := unwatch.NewSchema(requests, errors, unwatch.Domain[[]string]{}.Counter[Requests](7003))
 	check("namespace", space, errSpace)
+}
+
+func TestStreamHasUnitOfMoney(t *testing.T) {
+	t.Parallel()
+
+	schema, err := unwatch.NewSchema(requests.Unit(unwatch.Cent))
+
+	it.Then(t).Should(
+		it.Equal(streamsOf(t, schema, err, 1)[0].Unit(), "cent"),
+	)
 }
 
 func TestSchemaRefusesMissingStream(t *testing.T) {
@@ -263,14 +305,17 @@ func TestSchemaRefusesZeroDeclaration(t *testing.T) {
 
 	histogram, errHistogram := unwatch.NewSchema(unwatch.HistogramStream[Gateway, Requests]{})
 	check("histogram", histogram, errHistogram)
+
+	labelled, errLabelled := unwatch.NewSchema(unwatch.LabelledCounter[Gateway, Requests, Access]{})
+	check("labelled", labelled, errLabelled)
 }
 
 func TestSchemaReportsFirstMistake(t *testing.T) {
 	t.Parallel()
 
 	schema, err := unwatch.NewSchema(
-		unwatch.Counter[Gateway, Requests](0),
-		unwatch.Counter[Gateway, Errors](-1),
+		gateway.Counter[Requests](0),
+		gateway.Counter[Errors](-1),
 	)
 
 	refused(t, schema, err, "urn:gateway:requests")
@@ -324,7 +369,7 @@ func deriveFrom(t *testing.T, schema unwatch.Schema) {
 	t.Helper()
 
 	latencies := schema.Streams()[2]
-	labelled := latency.Labels("delete")
+	labelled := gateway.HistogramBy[Latency, WiderOperations](numLatency, unwatch.Millisecond)
 	written := requests.Unit(unwatch.Byte)
 	beating := storage.Heartbeat(time.Hour)
 	derived, errDerived := unwatch.NewSchema(written, labelled, beating)
@@ -333,7 +378,7 @@ func deriveFrom(t *testing.T, schema unwatch.Schema) {
 		it.Nil(errDerived),
 		it.Equal(len(derived.Streams()), 3),
 		it.Seq(latencies.Labels()).Equal("other", "query", "mutate"),
-		it.Equal(labelled.With("delete").Observe(1).URN(), "urn:gateway:latency:delete"),
-		it.Equal(latency.With("query").Observe(1).URN(), "urn:gateway:latency:query"),
+		it.Equal(labelled.By.Delete.Observe(1).URN(), "urn:gateway:latency:delete"),
+		it.Equal(latency.By.Query.Observe(1).URN(), "urn:gateway:latency:query"),
 	)
 }

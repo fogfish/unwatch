@@ -16,7 +16,7 @@ import (
 
 	"github.com/fogfish/it/v2"
 	"github.com/fogfish/unwatch"
-	"github.com/fogfish/unwatch/internal/storetest"
+	"github.com/fogfish/unwatch/store/mem"
 )
 
 // sendTimes sends the same page the given number of times and returns the ids.
@@ -61,10 +61,10 @@ func distinct(texts ...string) int {
 	return len(seen)
 }
 
-func memoryStore(t *testing.T) *storetest.Memory {
+func memoryStore(t *testing.T) *mem.Store {
 	t.Helper()
 
-	memory, err := storetest.NewMemory(unwatch.Config{})
+	memory, err := mem.New(unwatch.Config{})
 	it.Then(t).Must(it.Nil(err))
 
 	return memory

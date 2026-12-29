@@ -214,6 +214,7 @@ const (
 	errNumberNotPositive = faults.Safe2[string, int]("stream %s: number %d is not positive")
 	errNumberTwice       = faults.Safe3[int, string, string]("number %d is used twice, by %s and %s")
 	errURNTwice          = faults.Safe3[string, int, int]("URN %s is used twice, by numbers %d and %d")
+	errLabelsType        = faults.Safe2[string, string]("stream %s: labels: %s")
 	errLabelTwice        = faults.Safe2[string, string]("stream %s: label %q is declared twice")
 	errLabelNotAllowed   = faults.Safe2[string, string]("stream %s: label %q is not allowed")
 	errNegativeHeartbeat = faults.Safe2[string, time.Duration]("stream %s: heartbeat %s is negative")

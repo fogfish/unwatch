@@ -203,7 +203,7 @@ func TestEncodeRefusesUnknownStream(t *testing.T) {
 	t.Parallel()
 
 	without, errWithout := unwatch.NewSchema(requests, errors, storage)
-	retyped, errRetyped := unwatch.NewSchema(requests, errors, unwatch.Counter[Gateway, Latency](numLatency), storage)
+	retyped, errRetyped := unwatch.NewSchema(requests, errors, gateway.Counter[Latency](numLatency), storage)
 	it.Then(t).Must(it.Nil(errWithout), it.Nil(errRetyped))
 
 	for _, schema := range []unwatch.Schema{without, retyped} {
@@ -232,7 +232,7 @@ func TestEncodeRefusesPageThatDoesNotFit(t *testing.T) {
 func TestEncodeRefusesTwoTypesOfOneNumber(t *testing.T) {
 	t.Parallel()
 
-	gauge := unwatch.Gauge[Gateway, Storage](numRequests, unwatch.Byte)
+	gauge := gateway.Gauge[Storage](numRequests, unwatch.Byte)
 	rows := rowsOf(time.Minute, recordsAt(clock(9, 5, 0), requests.Add(1), gauge.Observe(1))...)
 
 	refusedEncoding(t, declared(t), rows, clock(9, 0, 0), unwatch.ErrUnknownStream, "number 1", "gauge")

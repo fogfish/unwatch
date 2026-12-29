@@ -25,6 +25,7 @@ import (
 	"github.com/fogfish/unwatch"
 	"github.com/fogfish/unwatch/internal/storetest"
 	"github.com/fogfish/unwatch/sink/direct"
+	"github.com/fogfish/unwatch/store/mem"
 )
 
 var _ unwatch.Sender = (*direct.Sink)(nil)
@@ -40,13 +41,15 @@ const (
 	errSecondCause = faults.Type("second cause")
 )
 
+var gateway unwatch.Domain[Gateway]
+
 const (
 	numRequests = 1 + iota
 )
 
 var (
 	startedAt = time.Unix(1798448720, 0).UTC()
-	requests  = unwatch.Counter[Gateway, Requests](numRequests)
+	requests  = gateway.Counter[Requests](numRequests)
 )
 
 func tenant(name string) unwatch.Database {
@@ -66,12 +69,12 @@ func fixedClock() time.Time {
 }
 
 type fixture struct {
-	memory *storetest.Memory
+	memory *mem.Store
 	store  *storetest.Observer
 	sink   *direct.Sink
 }
 
-func sinkOver(t *testing.T, memory *storetest.Memory, environment string, config unwatch.Config) fixture {
+func sinkOver(t *testing.T, memory *mem.Store, environment string, config unwatch.Config) fixture {
 	t.Helper()
 
 	store := storetest.Observe(memory)
@@ -84,7 +87,7 @@ func sinkOver(t *testing.T, memory *storetest.Memory, environment string, config
 func sinkOf(t *testing.T, config unwatch.Config) fixture {
 	t.Helper()
 
-	memory, err := storetest.NewMemory(config)
+	memory, err := mem.New(config)
 	it.Then(t).Must(it.Nil(err))
 
 	return sinkOver(t, memory, "env-1", config)
@@ -452,7 +455,7 @@ func TestRecorderWithANilSinkDoesNotPanic(t *testing.T) {
 func TestNewRefusesWhatIsNotValid(t *testing.T) {
 	t.Parallel()
 
-	memory, errMemory := storetest.NewMemory(unwatch.Config{})
+	memory, errMemory := mem.New(unwatch.Config{})
 	it.Then(t).Must(it.Nil(errMemory))
 
 	for _, c := range []struct {
@@ -475,7 +478,7 @@ func TestNewRefusesWhatIsNotValid(t *testing.T) {
 func TestNewRefusesQueueMode(t *testing.T) {
 	t.Parallel()
 
-	memory, errMemory := storetest.NewMemory(unwatch.Config{})
+	memory, errMemory := mem.New(unwatch.Config{})
 	sink, err := direct.New(memory, "env-1", unwatch.Config{Sink: unwatch.Queue})
 
 	it.Then(t).Must(it.Nil(errMemory), it.True(stderrors.Is(err, unwatch.ErrNotImplemented)))

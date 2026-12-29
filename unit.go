@@ -23,4 +23,9 @@ const (
 	Microsecond Unit = "us"
 	// PerMille measures a ratio in thousandths.
 	PerMille Unit = "permille"
+	// Cent measures money in hundredths of a currency such as the euro or the
+	// dollar. It does not name the currency, so do not add amounts of different
+	// currencies to one stream. A currency without hundredths, such as the yen,
+	// needs a Unit of its own.
+	Cent Unit = "cent"
 )
