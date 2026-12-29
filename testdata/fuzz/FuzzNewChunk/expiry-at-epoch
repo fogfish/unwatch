@@ -1,0 +1,5 @@
+go test fuzz v1
+string("00apgx00")
+int64(0)
+string("4k9x02ma")
+[]byte("payload")

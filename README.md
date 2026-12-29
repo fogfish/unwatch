@@ -1,7 +1,7 @@
 # unwatch
 Round-Robin Database and Observability for Serverless Applications
 
-`unwatch` is a Go library. Today it declares the metric streams of an application as typed values, identifies each one by a URN, checks them into a schema, makes samples, aggregates them into rows of time, encodes those rows as compact segments and names the database that samples belong to. It also checks the configuration of a deployment and derives the page key under which the data of a timestamp is stored.
+`unwatch` is a Go library. Today it declares the metric streams of an application as typed values, identifies each one by a URN, checks them into a schema, makes samples, aggregates them into rows of time, encodes those rows as compact segments and names the database that samples belong to. It also checks the configuration of a deployment, derives the page key under which the data of a timestamp is stored, and keeps segments under such keys in a store: one `Store` interface, with an implementation on DynamoDB.
 
 ## Installation
 
@@ -208,6 +208,58 @@ It prints:
 499569 5 00apgx00 1798624800
 ```
 
+### Storage
+
+A `Store` keeps segments and returns them by database, archive and time. The store of package `store/ddb` keeps them in one DynamoDB table, with the client that you supply, such as the one of `dynamodb.NewFromConfig`. The table has the hash key `db` and the sort key `page`, both text, and its TTL attribute is `t`. The package neither creates the table nor switches on its TTL.
+
+`Slot.Key` gives the key of a chunk, one of the parts in which a page is stored, and `NewSegmentID` the name of a segment inside the chunk, 7 or 8 characters of `0-9a-z`. `Append` writes the segment under that name, so a repeated call leaves one segment, and returns the size of the stored item. `Range` yields the chunks of the pages between two times, in the order of their sort keys. Add this function to the program above, with the imports `context`, `github.com/aws/aws-sdk-go-v2/service/dynamodb` and `github.com/fogfish/unwatch/store/ddb`, and call it with your client and a segment:
+
+```go
+func Persist(ctx context.Context, client *dynamodb.Client, segment []byte) error {
+	store, err := ddb.New(client, "unwatch", unwatch.Config{})
+	if err != nil {
+		return err
+	}
+
+	config, err := unwatch.Config{}.Resolve()
+	if err != nil {
+		return err
+	}
+
+	at := time.Date(2026, 12, 28, 9, 5, 20, 0, time.UTC)
+	slot, err := config.Archives[0].At(at)
+	if err != nil {
+		return err
+	}
+
+	key, err := slot.Key(unwatch.DB(gold.ToIRI[Tenant]("acme")), 0)
+	if err != nil {
+		return err
+	}
+
+	id, err := unwatch.NewSegmentID("4k9x02ma")
+	if err != nil {
+		return err
+	}
+
+	size, err := store.Append(ctx, key, id, segment)
+	if err != nil {
+		return err
+	}
+	fmt.Println(key.SortKey(), size)
+
+	for chunk, err := range store.Range(ctx, key.Database(), config.Archives[0].ID, at, at) {
+		if err != nil {
+			return err
+		}
+		for id, segment := range chunk.Segments() {
+			fmt.Println(chunk.SortKey(), id, len(segment))
+		}
+	}
+	return nil
+}
+```
+
 The API reference is on [pkg.go.dev](https://pkg.go.dev/github.com/fogfish/unwatch).
 
 ## Releases
@@ -218,8 +270,11 @@ A push to `main` that changes a Go file, `go.mod` or `go.sum` since the last rel
 
 - recording of samples
 - removal of duplicates
-- segment ids
-- choosing chunks and storing pages
+- calculation of segment ids
+- choosing chunks
+- creation of the DynamoDB table and its TTL
+- consolidation of pages
+- a store without TTL events, with the scheduled job that calls the Consolidator
 - queue mode
 - the carrier payload of rows of absolute time
 - percentiles and other read functions

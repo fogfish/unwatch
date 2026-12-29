@@ -339,6 +339,26 @@ func ExampleArchive_At() {
 	// 00apgx00 1798624800
 }
 
+func ExampleSlot_Key() {
+	archive := unwatch.Archive{ID: 0, Step: time.Minute, Page: time.Hour, Retention: 48 * time.Hour}
+
+	slot, err := archive.At(time.Date(2026, 12, 28, 9, 5, 20, 0, time.UTC))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	key, err := slot.Key(unwatch.DB(gold.ToIRI[Tenant]("acme")), 0)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	fmt.Println(key.Database(), key.SortKey(), key.Expiry().Unix())
+	// Output:
+	// tenant:acme 00apgx00 1798624800
+}
+
 func ExampleConfig_Resolve_invalid() {
 	_, err := unwatch.Config{LateLimit: 47 * time.Hour}.Resolve()
 

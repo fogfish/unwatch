@@ -38,7 +38,8 @@ const ErrUnknownStream = faults.Type("unknown stream")
 
 // ErrMalformedSegment is the error of a segment that Schema.Encode does not
 // write, such as a damaged one. Schema.Decode returns it, and its text holds the
-// position in bytes and the reason. Match it with errors.Is.
+// position in bytes and the reason. A Store returns it for an empty segment
+// given to Append. Match it with errors.Is.
 const ErrMalformedSegment = faults.Type("malformed segment")
 
 // ErrInvalidPage is the error of rows and a page start that do not fit
@@ -50,7 +51,10 @@ const ErrInvalidPage = faults.Type("invalid page")
 
 // ErrInvalidConfig is the error of a configuration or an archive that cannot be
 // used. Config.Resolve and Archive.At return it, and its text holds the name of
-// the field, or "archive N" with the ID. Match it with errors.Is.
+// the field, or "archive N" with the ID. ddb.New returns it for a nil client or
+// an empty table name, and a Store for a range of an archive that is not
+// configured, with "archive N" in the text. Append of a ddb.Store that ddb.New
+// did not make returns it too. Match it with errors.Is.
 const ErrInvalidConfig = faults.Type("invalid config")
 
 // ErrNotImplemented is the error of a capability that is not implemented yet.
@@ -58,13 +62,38 @@ const ErrInvalidConfig = faults.Type("invalid config")
 // the check of the SQS message retention. Match it with errors.Is.
 const ErrNotImplemented = faults.Type("not implemented")
 
-// ErrOutOfRange is the error of a value that no sort key can hold. Archive.At
-// returns it for a time before 1970 or after the last page, and Slot.SortKey
-// for a chunk outside 0 to 1295. Its text holds the value. Match it with
-// errors.Is.
+// ErrOutOfRange is the error of a value that no sort key can hold. Archive.At,
+// and a Store for the start or end of a range, return it for a time before 1970
+// or after the last page, and Slot.SortKey and Slot.Key for a chunk outside 0
+// to 1295. Its text holds the value. Match it with errors.Is.
 const ErrOutOfRange = faults.Type("out of range")
 
+// ErrInvalidKey is the error of a page key or a segment id that cannot address a
+// segment. Slot.Key returns it for the zero database or the zero Slot,
+// NewSegmentID for a text that is no id, and a Store for a zero key, id or
+// database. Match it with errors.Is.
+const ErrInvalidKey = faults.Type("invalid key")
+
+// ErrMalformedChunk is the error of a stored item that a Store does not write,
+// such as one with a damaged sort key or without an expiry. NewChunk and a Store
+// return it, and its text holds the sort key. Append of a Store may return it
+// although the segment was written, and repeating the call is harmless. Match it
+// with errors.Is.
+const ErrMalformedChunk = faults.Type("malformed chunk")
+
 const errUnusableName = faults.Type("Go type gives no usable name")
+
+const (
+	errKeyDatabase = faults.Type("page key: database is zero")
+	errKeySlot     = faults.Type("page key: slot is not made by Archive.At")
+	errSegmentID   = faults.Type("segment id is not 7 or 8 characters of 0-9a-z")
+)
+
+const (
+	errChunkSortKey  = faults.Safe1[string]("chunk %q: sort key is not 8 characters of 0-9a-z")
+	errChunkExpiry   = faults.Safe1[string]("chunk %s: expiry is not after the Unix epoch")
+	errChunkSegments = faults.Safe1[string]("chunk %s: no segments, a zero id or an empty segment")
+)
 
 const (
 	errArchiveID         = faults.Safe1[int]("archive %d: id is not between 0 and 35")

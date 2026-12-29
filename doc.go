@@ -14,7 +14,8 @@
 // time, stream and label. A segment is the compact form of the rows of one page
 // of time. A database name tells where samples belong. A configuration says how
 // a deployment flushes and which archives keep the history, and an archive
-// gives the key under which the data of a timestamp is stored.
+// gives the key under which the data of a timestamp is stored. A Store keeps
+// segments under such keys and returns them by database, archive and time.
 //
 // Each stream also has a number, which stands for its URN in stored data. The
 // number is positive and unique within a schema. Declare the numbers as one
@@ -116,14 +117,54 @@
 // It prints 499569 5 00apgx00 1798624800. A sort key is permanent once stored.
 // A change of the Step or Page of an archive needs a new ID.
 //
-// Every value of this package is immutable and safe for concurrent use, except
-// Rows and Config. Rows changes in place and needs a lock when goroutines share
-// it. The owner of a Config can change its fields, and its copies share the
-// list of archives; Resolve only reads them, and goroutines may share a Config
-// while nobody changes it. No function of this package panics.
+// A Store keeps the segments. The one in DynamoDB is that of package
+// github.com/fogfish/unwatch/store/ddb. Slot.Key gives the key of a chunk, one
+// of the parts in which a page is stored, and NewSegmentID the name of a segment
+// inside the chunk. Append writes the segment under that name, so a repeated
+// call leaves one segment, and returns the size of the stored item. Range yields
+// the chunks of the pages between two times:
 //
-// Not implemented yet: recording of samples, removal of duplicates, segment
-// ids, storage of segments, the carrier payload of rows of absolute time,
-// percentiles and other read functions, slog attributes, the OpenTelemetry
-// mapping, queue mode, the serialised configuration and read-only archives.
+//	key, err := slot.Key(unwatch.DB(gold.ToIRI[Tenant]("acme")), 0)
+//	if err != nil {
+//		return err
+//	}
+//
+//	id, err := unwatch.NewSegmentID("4k9x02ma")
+//	if err != nil {
+//		return err
+//	}
+//
+//	size, err := store.Append(ctx, key, id, segment)
+//	if err != nil {
+//		return err
+//	}
+//
+//	for chunk, err := range store.Range(ctx, key.Database(), 0, at, at) {
+//		if err != nil {
+//			return err
+//		}
+//		for id, segment := range chunk.Segments() {
+//			fmt.Println(chunk.SortKey(), id, len(segment))
+//		}
+//	}
+//
+// Every value of this package is immutable and safe for concurrent use, PageKey
+// and SegmentID included, except Rows, Config and Chunk. Rows changes in place
+// and needs a lock when goroutines share it. The owner of a Config can change
+// its fields, and its copies share the list of archives; Resolve only reads
+// them, and goroutines may share a Config while nobody changes it. A Chunk
+// holds the bytes of its segments, which its owner can change, and goroutines
+// may share it while nobody does. A Store is safe for concurrent use. It does
+// not keep the bytes given to Append, and the bytes of a chunk that it yields
+// belong to the caller; NewChunk keeps the map and the bytes that it is given.
+// Neither this package nor a store starts a goroutine or keeps mutable package
+// state. No function of this package panics.
+//
+// Not implemented yet: recording of samples, removal of duplicates, the
+// calculation of segment ids, choosing chunks, creation of the DynamoDB table
+// and its TTL, consolidation of pages, a store without TTL events, with the
+// scheduled job that calls the Consolidator, the carrier payload of rows of
+// absolute time, percentiles and other read functions, slog attributes, the
+// OpenTelemetry mapping, queue mode, the serialised configuration and read-only
+// archives.
 package unwatch

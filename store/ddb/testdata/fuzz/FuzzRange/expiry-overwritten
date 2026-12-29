@@ -1,0 +1,6 @@
+go test fuzz v1
+string("00apgx00")
+string("1798624800")
+string("t")
+[]byte("1798624800")
+byte('\x08')

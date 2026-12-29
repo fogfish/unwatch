@@ -38,3 +38,10 @@ func DB[T any](id gold.IRI[T]) Database {
 
 	return Database{iri: prefix + name}
 }
+
+// String returns the name under which the data of the database is stored, or ""
+// for the zero Database. The name is a stored format and does not change within
+// a major version.
+func (db Database) String() string {
+	return db.iri
+}

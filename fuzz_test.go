@@ -9,6 +9,9 @@
 package unwatch_test
 
 import (
+	stderrors "errors"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,6 +35,50 @@ func checkDecoding(t *testing.T, schema unwatch.Schema, segment []byte, page tim
 		it.Nil(errAgain),
 		it.Equal(hexOf(again), hexOf(segment)),
 	)
+}
+
+func padded(value int64, width int) string {
+	digits := strconv.FormatInt(value, 36)
+
+	return strings.Repeat("0", max(0, width-len(digits))) + digits
+}
+
+func checkChunk(t *testing.T, chunk unwatch.Chunk, sortKey string, expiry int64, id unwatch.SegmentID, segment []byte) {
+	t.Helper()
+
+	key := padded(int64(chunk.Archive()), 1) + padded(chunk.Page(), 5) + padded(int64(chunk.Number()), 2)
+	it.Then(t).Should(
+		it.Equal(chunk.SortKey(), sortKey),
+		it.Equal(key, sortKey),
+		it.Equal(chunk.Expiry().Unix(), expiry),
+	)
+
+	count := 0
+	for name, content := range chunk.Segments() {
+		count++
+		it.Then(t).Should(it.Equal(name, id), it.Equal(string(content), string(segment)))
+	}
+	it.Then(t).Should(it.Equal(count, 1))
+}
+
+func FuzzNewChunk(f *testing.F) {
+	f.Fuzz(func(t *testing.T, sortKey string, expiry int64, text string, segment []byte) {
+		id, err := unwatch.NewSegmentID(text)
+		if err != nil {
+			return
+		}
+
+		chunk, err := unwatch.NewChunk(sortKey, time.Unix(expiry, 0), map[unwatch.SegmentID][]byte{id: segment})
+		if err != nil {
+			it.Then(t).Should(
+				it.True(stderrors.Is(err, unwatch.ErrMalformedChunk)),
+				it.Equal(chunk.SortKey(), ""),
+			)
+			return
+		}
+
+		checkChunk(t, chunk, sortKey, expiry, id, segment)
+	})
 }
 
 func FuzzSchemaDecode(f *testing.F) {
