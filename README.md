@@ -1,7 +1,7 @@
 # unwatch
 Round-Robin Database and Observability for Serverless Applications
 
-`unwatch` is a Go library. Today it declares the metric streams of an application as typed values, identifies each one by a URN, checks them into a schema, makes samples, aggregates them into rows of time, encodes those rows as compact segments and names the database that samples belong to. It also checks the configuration of a deployment, derives the page key under which the data of a timestamp is stored, and keeps segments under such keys in a store: one `Store` interface, with an implementation on DynamoDB. Its `Recorder` collects the samples of an environment in memory and writes them to the store about once a minute.
+`unwatch` is a Go library. Today it declares the metric streams of an application as typed values, identifies each one by a URN, checks them into a schema, makes samples, aggregates them into rows of time, encodes those rows as compact segments and names the database that samples belong to. It also checks the configuration of a deployment, derives the page key under which the data of a timestamp is stored, and keeps segments under such keys in a store: one `Store` interface, with an implementation on DynamoDB. Its `Recorder` collects the samples of an environment in memory and writes them to the store about once a minute, and its `Reader` turns what the store holds into series: rates, sums, averages, percentiles and the values of gauges over a range of time.
 
 ## Installation
 
@@ -120,6 +120,69 @@ The application starts every flush:
 - `Flush`, at shutdown, sends everything that is left and is the only one that returns an error.
 
 A flush ends within `FlushTimeout`, 1 s by default, when the store respects its context. What did not arrive is kept and sent again, unchanged, by the next flush that sends. At most `MemoryCap` rows, 10,000 by default, wait to be sent. `rec.Drops()` counts what was dropped: invalid, undeclared and unbound samples, and rows that were late or beyond the memory cap.
+
+### Read
+
+A `Reader` reads the series of one database from the store. `Fetch` answers one query: one function of one stream over a range of time, which includes `From` and excludes `To`. One read returns every stream of the database, so a dashboard calls `FetchAll` once and takes all its charts from the `Snapshot`. Add this function to the program above, with the import `context`, and call it with your store and a database:
+
+```go
+// Report prints the latency of the last hour and reads a dashboard of it.
+func Report(ctx context.Context, store unwatch.Store, db unwatch.Database) error {
+	schema, err := Schema()
+	if err != nil {
+		return err
+	}
+
+	reader, err := unwatch.NewReader(unwatch.Config{}, schema, store)
+	if err != nil {
+		return err
+	}
+
+	to := time.Now()
+	from := to.Add(-time.Hour)
+
+	series, err := reader.Fetch(ctx, db, unwatch.Query{
+		Stream: latency.With("query"), Func: unwatch.P99,
+		From: from, To: to, MaxPoints: 500,
+	})
+	if err != nil {
+		return err
+	}
+	for _, point := range series {
+		fmt.Println(point.Time.Format("15:04"), point.Value, point.Count, point.Known)
+	}
+
+	snapshot, err := reader.FetchAll(ctx, db, from, to, 500)
+	if err != nil {
+		return err
+	}
+	calls, err := snapshot.Series(requests, unwatch.Rate)
+	if err != nil {
+		return err
+	}
+	slowest, err := snapshot.Series(latency.With("query"), unwatch.P99)
+	if err != nil {
+		return err
+	}
+	stored, err := snapshot.Series(storage, unwatch.Last)
+	if err != nil {
+		return err
+	}
+	fmt.Println(snapshot.Step(), len(calls), len(slowest), len(stored))
+	return nil
+}
+```
+
+The step of the points follows the range: the finest archive whose retention covers `From` and that needs at most `MaxPoints` points, 500 by default, or else a multiple of the step of the coarsest one. Give at least 2, because intervals are aligned to the Unix epoch and a single point can be much longer than the range.
+
+| Function | Counter | Gauge | Histogram |
+| --- | :---: | :---: | :---: |
+| `Rate`, `Sum` | yes | | yes |
+| `Average`, `Min`, `Max` | | yes | yes |
+| `Last`, `Delta` | | yes | |
+| `Quantile(q)`, `P50`, `P99`, `P999` | | | yes |
+
+A point with `Known` false has no value. Within retention, an interval without samples is zero for a counter and for the rate and sum of a histogram, and unknown for its other functions. A gauge carries its last value for its heartbeat. An interval without samples that has not begun is unknown. A point that combines several rows of an archive is unknown when the share of its unknown rows is above `Config.XFF`, 0.5 by default.
 
 ### Stream numbers
 
@@ -314,9 +377,8 @@ A push to `main` that changes a Go file, `go.mod` or `go.sum` since the last rel
 
 ## Not implemented yet
 
-- removal of duplicates
 - creation of the DynamoDB table and its TTL
-- consolidation of pages
+- consolidation of pages: nothing consolidates yet, although the `Reader` reads consolidated segments already
 - a store without TTL events, with the scheduled job that calls the Consolidator
 - the queue sink of queue mode: a `Config` with the sink `Queue` is refused with `ErrNotImplemented`
 - the carrier sink
@@ -324,8 +386,9 @@ A push to `main` that changes a Go file, `go.mod` or `go.sum` since the last rel
 - the slog handler, and with it the explicit database of a sample
 - the Lambda middleware
 - the carrier payload of rows of absolute time
-- percentiles and other read functions
 - slog attributes
 - OpenTelemetry mapping
 - the serialised form of the configuration for the environment variable
 - read-only archives kept after a change of step or page
+- a user interface
+- alerting

@@ -65,8 +65,14 @@ type Config struct {
 	// database. The zero Database, the default, means that there is none.
 	DefaultDatabase Database
 	// Clock tells the time. Nil, the default, stands for time.Now. It must be
-	// safe for concurrent use.
+	// safe for concurrent use. It serves the Recorder and the Reader, which
+	// chooses the step of a series by it and judges by it what has begun and
+	// what has passed retention.
 	Clock func() time.Time
+	// XFF is the largest share of unknown rows with which a point that combines
+	// several rows of an archive is still known. It is above 0 and at most 1;
+	// with 1, one known row is enough. The default, which 0 stands for, is 0.5.
+	XFF float64
 }
 
 const (
@@ -75,6 +81,7 @@ const (
 	defaultLateLimit     = 24 * time.Hour
 	maxWindow            = 300 * time.Second
 	defaultMemoryCap     = 10_000
+	defaultXFF           = 0.5
 )
 
 // Resolve returns a checked copy of the configuration with every default filled
@@ -85,8 +92,8 @@ const (
 // It returns ErrNotImplemented for the sink Queue, before every other check. It
 // returns ErrInvalidConfig for any other sink but Direct, a FlushInterval that
 // is negative and not EveryInvocation, a negative FlushTimeout, LateLimit or
-// MemoryCap, a Window that is negative or above 300 s, and for archives that
-// break a rule:
+// MemoryCap, a Window that is negative or above 300 s, an XFF that is neither 0
+// nor above 0 and at most 1, NaN included, and for archives that break a rule:
 //
 //   - each archive is one that Archive.At accepts, and no two share an ID;
 //   - the Step of the next coarser archive is a larger multiple of the finer
@@ -124,6 +131,7 @@ func (config Config) withDefaults() Config {
 	effective.Window = cmp.Or(config.Window, maxWindow)
 	effective.LateLimit = cmp.Or(config.LateLimit, defaultLateLimit)
 	effective.MemoryCap = cmp.Or(config.MemoryCap, defaultMemoryCap)
+	effective.XFF = cmp.Or(config.XFF, defaultXFF)
 	effective.Archives = archives
 
 	return effective
@@ -165,6 +173,8 @@ func (config Config) checkSettings() error {
 		return errLateLimitNegative.With(ErrInvalidConfig, config.LateLimit)
 	case config.MemoryCap < 0:
 		return errMemoryCap.With(ErrInvalidConfig, config.MemoryCap)
+	case !(config.XFF > 0 && config.XFF <= 1):
+		return errXFF.With(ErrInvalidConfig, config.XFF)
 	}
 
 	return nil

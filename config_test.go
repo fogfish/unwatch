@@ -28,6 +28,27 @@ func defaultConfig() unwatch.Config {
 		LateLimit:     24 * time.Hour,
 		Archives:      defaultArchives(),
 		MemoryCap:     10_000,
+		XFF:           0.5,
+	}
+}
+
+func TestConfigFillsXFF(t *testing.T) {
+	t.Parallel()
+
+	want := defaultConfig()
+	acceptedConfig(t, unwatch.Config{}, want)
+
+	for _, xff := range []float64{0.001, 0.75, 1} {
+		want.XFF = xff
+		acceptedConfig(t, unwatch.Config{XFF: xff}, want)
+	}
+}
+
+func TestConfigRefusesXFFOutsideItsRange(t *testing.T) {
+	t.Parallel()
+
+	for _, xff := range []float64{-0.1, 1.5, math.NaN()} {
+		refusedConfig(t, unwatch.Config{XFF: xff}, "XFF")
 	}
 }
 

@@ -26,20 +26,27 @@ const ErrInvalidStep = faults.Type("invalid step")
 
 // ErrUnknownVersion is the error of a segment of a version that Schema.Decode
 // does not read. Its text holds the version. Decode judges the version before
-// the rest of the segment. Match it with errors.Is.
+// the rest of the segment. Reader.Fetch and Reader.FetchAll return it for such a
+// stored segment, and their text holds its sort key and segment id too. Match it
+// with errors.Is.
 const ErrUnknownVersion = faults.Type("unknown segment version")
 
 // ErrUnknownStream is the error of a stream that the schema does not have.
 // Schema.Encode returns it for a cell whose number and type the schema does not
 // have, and its text holds both. Schema.Decode returns it for such a number in a
 // segment, which a newer schema may have written, and its text holds the number
-// and the position in bytes. Match it with errors.Is.
+// and the position in bytes. Reader.Fetch and Snapshot.Series return it for a
+// query of a stream that the schema does not have, and Reader.Fetch and
+// Reader.FetchAll for a stored segment that holds such a number, with its sort
+// key and segment id in the text. Match it with errors.Is.
 const ErrUnknownStream = faults.Type("unknown stream")
 
 // ErrMalformedSegment is the error of a segment that Schema.Encode does not
 // write, such as a damaged one. Schema.Decode returns it, and its text holds the
 // position in bytes and the reason. A Store returns it for an empty segment
-// given to Append. Match it with errors.Is.
+// given to Append. Reader.Fetch and Reader.FetchAll return it for a stored
+// segment that Decode refuses, and their text holds its sort key and segment id
+// too. Match it with errors.Is.
 const ErrMalformedSegment = faults.Type("malformed segment")
 
 // ErrInvalidPage is the error of rows and a page start that do not fit
@@ -56,7 +63,9 @@ const ErrInvalidPage = faults.Type("invalid page")
 // configured, with "archive N" in the text. Append of a ddb.Store that ddb.New
 // did not make returns it too. NewRecorder returns it for a schema without
 // streams or a nil sender, direct.New for a nil store or an empty environment
-// name, and Send of a direct.Sink that direct.New did not make. Match it with
+// name, and Send of a direct.Sink that direct.New did not make. NewReader
+// returns it for a schema without streams or a nil store, and Reader.Fetch and
+// Reader.FetchAll for a Reader that NewReader did not make. Match it with
 // errors.Is.
 const ErrInvalidConfig = faults.Type("invalid config")
 
@@ -68,7 +77,9 @@ const ErrNotImplemented = faults.Type("not implemented")
 // ErrOutOfRange is the error of a value that no sort key can hold. Archive.At,
 // and a Store for the start or end of a range, return it for a time before 1970
 // or after the last page, and Slot.SortKey and Slot.Key for a chunk outside 0
-// to 1295. Its text holds the value. Match it with errors.Is.
+// to 1295. Reader.Fetch and Reader.FetchAll return it for a range that is not
+// empty with a time before 1970, from the year 2200 on or without a page. Its
+// text holds the value. Match it with errors.Is.
 const ErrOutOfRange = faults.Type("out of range")
 
 // ErrInvalidKey is the error of a page key or a segment id that cannot address a
@@ -83,6 +94,13 @@ const ErrInvalidKey = faults.Type("invalid key")
 // although the segment was written, and repeating the call is harmless. Match it
 // with errors.Is.
 const ErrMalformedChunk = faults.Type("malformed chunk")
+
+// ErrInvalidQuery is the error of a query that cannot be answered: no stream or
+// no function, a function that the stream type does not have, a percentile
+// outside 0 to 1, a negative number of points or a series of more points than
+// the platform can address. Reader.Fetch, Reader.FetchAll and Snapshot.Series
+// return it. Match it with errors.Is.
+const ErrInvalidQuery = faults.Type("invalid query")
 
 const errUnusableName = faults.Type("Go type gives no usable name")
 
@@ -113,6 +131,22 @@ const (
 
 const errFlushNotStarted = faults.Type("flush: not started")
 
+const (
+	errQueryStream    = faults.Type("query: no stream")
+	errQueryFunction  = faults.Safe1[StreamType]("query: Func is not one of a %s stream, or its percentile is outside 0 to 1")
+	errQueryMaxPoints = faults.Safe1[int]("query: MaxPoints %d is negative")
+	errQueryPoints    = faults.Safe1[int64]("query: %d points are more than the platform can address")
+	errQueryTime      = faults.Safe1[time.Time]("query: time %s is before 1970 or not before 2200")
+)
+
+const (
+	errReaderSchema  = faults.Type("new reader: schema has no streams")
+	errReaderStore   = faults.Type("new reader: store is nil")
+	errReaderNotMade = faults.Type("reader: not made by NewReader")
+)
+
+const errSegmentRead = faults.Safe2[string, SegmentID]("chunk %s, segment %s")
+
 const errQueueMode = faults.Type("Sink Queue: queue mode, with its check of the SQS message retention against LateLimit, is not implemented")
 
 const (
@@ -122,6 +156,7 @@ const (
 	errWindow            = faults.Safe1[time.Duration]("Window %s is not between 0 and 300s")
 	errLateLimitNegative = faults.Safe1[time.Duration]("LateLimit %s is negative")
 	errMemoryCap         = faults.Safe1[int]("MemoryCap %d is negative")
+	errXFF               = faults.Safe1[float64]("XFF %g is not above 0 and at most 1")
 )
 
 const (

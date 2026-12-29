@@ -137,6 +137,11 @@ func (s GaugeStream[N, S]) Labels(values ...string) GaugeStream[N, S] {
 // Heartbeat returns a copy of the declaration with the given heartbeat, the
 // time for which a gauge carries its last value forward. Zero, the default,
 // carries nothing forward. NewSchema refuses a negative duration.
+//
+// A long heartbeat makes reads dearer: Reader.Fetch of the gauge reads the store
+// that far before the range, and Reader.FetchAll as far as the longest heartbeat
+// of the schema. A range of 1 hour with a heartbeat of 24 h reads about 25 pages
+// of 1 hour.
 func (s GaugeStream[N, S]) Heartbeat(d time.Duration) GaugeStream[N, S] {
 	s.desc.heartbeat = d
 	return s

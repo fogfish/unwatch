@@ -15,7 +15,8 @@
 // of time. A database name tells where samples belong. A configuration says how
 // a deployment flushes and which archives keep the history, and an archive
 // gives the key under which the data of a timestamp is stored. A Store keeps
-// segments under such keys and returns them by database, archive and time.
+// segments under such keys and returns them by database, archive and time. A
+// Reader turns the segments of a Store into the series of a stream.
 //
 // Each stream also has a number, which stands for its URN in stored data. The
 // number is positive and unique within a schema. Declare the numbers as one
@@ -206,9 +207,85 @@
 // its context, when the Sender returns once its context is done, as the direct
 // sink does over a store that respects its context.
 //
+// A Reader reads the series of a database. Make it with the configuration of the
+// deployment, the schema and the store, then ask for one function of one stream
+// over a range of time, which includes From and excludes To:
+//
+//	reader, err := unwatch.NewReader(config, schema, store)
+//	if err != nil {
+//		return err
+//	}
+//
+//	series, err := reader.Fetch(ctx, tenant, unwatch.Query{
+//		Stream: latency.With("query"), Func: unwatch.P99,
+//		From: from, To: to, MaxPoints: 500,
+//	})
+//	if err != nil {
+//		return err
+//	}
+//
+//	for _, point := range series {
+//		fmt.Println(point.Time, point.Value, point.Count, point.Known)
+//	}
+//
+// One read returns every stream of the database, so a dashboard reads once with
+// FetchAll and takes all its charts from the Snapshot, which gives each series
+// without another query, equal to what Fetch returns, and the Step of its
+// points:
+//
+//	snapshot, err := reader.FetchAll(ctx, tenant, from, to, 500)
+//	if err != nil {
+//		return err
+//	}
+//
+//	calls, err := snapshot.Series(requests, unwatch.Rate)
+//	if err != nil {
+//		return err
+//	}
+//
+//	fmt.Println(snapshot.Step(), len(calls))
+//
+// The step of the points comes from the range, MaxPoints, the configuration and
+// the clock. The Reader takes the finest archive whose retention covers From and
+// that needs at most MaxPoints points, or else the coarsest one at the smallest
+// multiple of its step that does. MaxPoints of 0 stands for 500. Give at least 2:
+// intervals are aligned to the Unix epoch, so a single point that holds a whole
+// range can be much longer than the range. There is a point for each interval
+// that overlaps the range, and it covers the whole interval. The Reader reads
+// the selected archive and every finer one, and counts a sample once: a segment
+// id counts once in a page, and a chunk that a consolidated segment names as its
+// source is ignored.
+//
+// Func is what a point shows. Rate, per second, and Sum are those of a counter
+// or a histogram. Average, Min and Max are those of a gauge or a histogram. Last,
+// and Delta, the last value minus the one of the interval before, are those of a
+// gauge. Quantile(q), and with it P50, P99 and P999, is a percentile of a
+// histogram, within about 5 % and never outside the smallest and largest sample.
+// The Count of a point says how many samples a histogram or a gauge has behind
+// it.
+//
+// A point is known or unknown, and the value of an unknown one is 0. Within the
+// retention of the coarsest archive, an interval without samples is zero for a
+// counter and for the rate and sum of a histogram, and unknown for its other
+// functions. A gauge carries its last value for its heartbeat and is unknown
+// after it. An interval without samples that is before that retention, or that
+// has not begun, is unknown. A point that combines several rows of an archive is
+// unknown when the share of the unknown ones is above Config.XFF, 0.5 by
+// default. Delta is unknown when the value of either interval is, and when the
+// value decreased. The series is empty, with no error, when no stream has a row
+// in the range and the stream carries no value into it.
+//
+// A read calls Store.Range once for each archive from the finest to the selected
+// one, so at most once for each configured archive, and an empty range calls
+// none. Its memory grows with the chunks that the store returns and with the
+// number of points, not with the length of the range. A stored segment that
+// cannot be read fails the whole read.
+//
 // Every value of this package is immutable and safe for concurrent use, PageKey
-// and SegmentID included, except Rows, Config, Chunk, Recorder, Delivery and
-// Drops. Rows changes in place and needs a lock when goroutines share it. The
+// and SegmentID included, except Rows, Config, Chunk, Recorder, Delivery, Drops,
+// Query and Point. A Query and a Point are plain values that their holder can
+// change, and goroutines may share them while nobody does. Rows changes in place
+// and needs a lock when goroutines share it. The
 // owner of a Config can change its fields, and its copies share the list of
 // archives; Resolve only reads them, and goroutines may share a Config while
 // nobody changes it. A Chunk and a Delivery hold the bytes of segments, which
@@ -217,17 +294,19 @@
 // while nobody does. A Recorder and a direct.Sink change in place and are safe
 // for concurrent use. A Store is safe for concurrent use. It does not keep the
 // bytes given to Append, and the bytes of a chunk that it yields belong to the
-// caller; NewChunk keeps the map and the bytes that it is given. Only a due
-// flush of a Recorder and Send of the direct sink start goroutines, Send at most
-// 16, and none outlives its flush; a store starts none. Neither this package, a
-// sink nor a store keeps mutable package state. No function of this package
-// panics.
+// caller; NewChunk keeps the map and the bytes that it is given. A Reader and a
+// Snapshot are immutable and safe for concurrent use, start no goroutine and
+// never write. Only a due flush of a Recorder and Send of the direct sink start
+// goroutines, Send at most 16, and none outlives its flush; a store starts none.
+// Neither this package, a sink nor a store keeps mutable package state. No
+// function of this package panics.
 //
-// Not implemented yet: removal of duplicates, creation of the DynamoDB table and
-// its TTL, consolidation of pages, a store without TTL events, with the
-// scheduled job that calls the Consolidator, the carrier payload of rows of
-// absolute time, percentiles and other read functions, slog attributes, the
-// OpenTelemetry mapping, the queue sink of queue mode, the carrier sink, Drain
-// and Absorb, the slog handler, and with it the explicit database of a sample,
-// the Lambda middleware, the serialised configuration and read-only archives.
+// Not implemented yet: creation of the DynamoDB table and its TTL, consolidation
+// of pages, a store without TTL events, with the scheduled job that calls the
+// Consolidator, the carrier payload of rows of absolute time, slog attributes,
+// the OpenTelemetry mapping, the queue sink of queue mode, the carrier sink,
+// Drain and Absorb, the slog handler, and with it the explicit database of a
+// sample, the Lambda middleware, the serialised configuration, read-only
+// archives, a user interface and alerting. Nothing consolidates pages yet,
+// although the Reader reads consolidated segments already.
 package unwatch

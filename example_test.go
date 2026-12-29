@@ -522,3 +522,149 @@ func ExampleNewRows() {
 	// 3 0 false
 	// 3 1 true
 }
+
+func printSeries(series []unwatch.Point) {
+	for _, p := range series {
+		fmt.Println(p.Time.Format("15:04"), p.Value, p.Known)
+	}
+}
+
+// exampleReading is a reader at 09:10 of 2026-12-28 over an in-memory store
+// that holds the records.
+func exampleReading(records ...record) (*unwatch.Reader, *storetest.Memory, error) {
+	config := unwatch.Config{Clock: func() time.Time { return clock(9, 10, 0) }}
+	store, errStore := storetest.NewMemory(config)
+	schema, errSchema := readSchema()
+	errPut := appendRecords(store, schema, acme(), finest(), 0, "aaaaaaaa", records...)
+	reader, errReader := unwatch.NewReader(config, schema, store)
+
+	return reader, store, stderrors.Join(errStore, errSchema, errPut, errReader)
+}
+
+func printFetched(reader *unwatch.Reader, query unwatch.Query) {
+	series, err := reader.Fetch(context.Background(), acme(), query)
+	if err != nil {
+		fmt.Println(err)
+	}
+	printSeries(series)
+}
+
+func ExampleReader() {
+	reader, _, err := exampleReading(exampleRecords()...)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	series, err := reader.Fetch(context.Background(), acme(), unwatch.Query{
+		Stream: requests, Func: unwatch.Sum, From: clock(9, 4, 0), To: clock(9, 7, 0),
+	})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	printSeries(series)
+	// Output:
+	// 09:04 0 true
+	// 09:05 3 true
+	// 09:06 1 true
+}
+
+func ExampleReader_consolidated() {
+	reader, store, err := exampleReading(quarterRecords()...)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	printFetched(reader, summedRequests(4))
+	err = consolidateInto(store, store, finest(), quarter(), acme(), clock(8, 0, 0))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	printFetched(reader, summedRequests(4))
+	// Output:
+	// 08:00 6 true
+	// 08:15 4 true
+	// 08:30 0 true
+	// 08:45 0 true
+	// 08:00 6 true
+	// 08:15 4 true
+	// 08:30 0 true
+	// 08:45 0 true
+}
+
+func ExampleQuantile() {
+	reader, _, err := exampleReading(exampleRecords()...)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	for _, function := range []unwatch.Func{unwatch.P50, unwatch.Quantile(0.99)} {
+		series, err := reader.Fetch(context.Background(), acme(), unwatch.Query{
+			Stream: latency.With("query"), Func: function, From: clock(9, 5, 0), To: clock(9, 6, 0),
+		})
+		if err != nil {
+			fmt.Println(err)
+		}
+		for _, p := range series {
+			fmt.Printf("%.0f ms of %d samples\n", p.Value, p.Count)
+		}
+	}
+	// Output:
+	// 123 ms of 3 samples
+	// 410 ms of 3 samples
+}
+
+func ExampleReader_gaps() {
+	yesterday := clock(8, 0, 30).Add(-24 * time.Hour)
+	reader, _, err := exampleReading(record{storage.Observe(512), yesterday})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	printFetched(reader, unwatch.Query{
+		Stream: storage, Func: unwatch.Last, From: clock(8, 0, 0), To: clock(8, 2, 0),
+	})
+	// Output:
+	// 08:00 512 true
+	// 08:01 0 false
+}
+
+func ExampleReader_FetchAll() {
+	reader, _, err := exampleReading(exampleRecords()...)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	snapshot, err := reader.FetchAll(context.Background(), acme(), clock(9, 5, 0), clock(9, 7, 0), 500)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	fmt.Println(snapshot.Step())
+	asked, errAsked := snapshot.Series(requests, unwatch.Sum)
+	failed, errFailed := snapshot.Series(errors, unwatch.Sum)
+	slowest, errSlowest := snapshot.Series(latency.With("query"), unwatch.Max)
+	if err := stderrors.Join(errAsked, errFailed, errSlowest); err != nil {
+		fmt.Println(err)
+	}
+	printSeries(asked)
+	printSeries(failed)
+	printSeries(slowest)
+	// Output:
+	// 1m0s
+	// 09:05 3 true
+	// 09:06 1 true
+	// 09:05 1 true
+	// 09:06 0 true
+	// 09:05 410 true
+	// 09:06 105 true
+}

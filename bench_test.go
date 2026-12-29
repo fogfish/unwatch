@@ -10,12 +10,14 @@ package unwatch_test
 
 import (
 	"context"
+	stderrors "errors"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/fogfish/it/v2"
 	"github.com/fogfish/unwatch"
+	"github.com/fogfish/unwatch/internal/storetest"
 )
 
 func benchmarkRecord(b *testing.B, ctx context.Context, sample unwatch.Sample) {
@@ -31,6 +33,35 @@ func benchmarkRecord(b *testing.B, ctx context.Context, sample unwatch.Sample) {
 	b.ReportAllocs()
 	for b.Loop() {
 		recorder.Record(ctx, sample)
+	}
+}
+
+// hourOfLatencies is one observation in each minute from 08:00 to 09:00.
+func hourOfLatencies() []record {
+	records := make([]record, 60)
+	for i := range records {
+		records[i] = record{latency.With("query").Observe(int64(100 + i)), clock(8, i, 0)}
+	}
+
+	return records
+}
+
+func BenchmarkReaderFetch(b *testing.B) {
+	config := unwatch.Config{Clock: func() time.Time { return exampleTime }}
+	store, errStore := storetest.NewMemory(config)
+	schema, errSchema := readSchema()
+	errPut := appendRecords(store, schema, acme(), finest(), 0, "aaaaaaaa", hourOfLatencies()...)
+	reader, errReader := unwatch.NewReader(config, schema, store)
+	if err := stderrors.Join(errStore, errSchema, errPut, errReader); err != nil {
+		b.Fatal(err)
+	}
+	query := unwatch.Query{Stream: latency.With("query"), Func: unwatch.P99, From: clock(8, 0, 0), To: clock(9, 0, 0)}
+
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := reader.Fetch(context.Background(), acme(), query); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 

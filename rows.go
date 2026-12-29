@@ -110,8 +110,9 @@ func (r *Rows) removeOne() {
 // not change the result. It is not safe to call while another goroutine changes
 // r or other.
 //
-// Merge does not remove duplicates, so a sample that both hold counts twice.
-// Segment ids remove duplicates when data is read, which is not implemented yet.
+// Merge does not remove duplicates, so a sample that both hold counts twice. A
+// Reader removes them before it merges: a segment id counts once in a page, and
+// a chunk that a consolidated segment names as its source is ignored.
 func (r *Rows) Merge(other *Rows) error {
 	step, another := r.period(), other.period()
 	if step <= 0 || step != another {
