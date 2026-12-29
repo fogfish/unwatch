@@ -1,7 +1,7 @@
 # unwatch
 Round-Robin Database and Observability for Serverless Applications
 
-`unwatch` is a Go library. Today it declares the metric streams of an application as typed values, identifies each one by a URN, checks them into a schema, makes samples, aggregates them into rows of time, encodes those rows as compact segments and names the database that samples belong to. It also checks the configuration of a deployment, derives the page key under which the data of a timestamp is stored, and keeps segments under such keys in a store: one `Store` interface, with an implementation on DynamoDB. Its `Recorder` collects the samples of an environment in memory and writes them to the store about once a minute, and its `Reader` turns what the store holds into series: rates, sums, averages, percentiles and the values of gauges over a range of time.
+`unwatch` is a Go library. Today it declares the metric streams of an application as typed values, identifies each one by a URN, checks them into a schema, makes samples, aggregates them into rows of time, encodes those rows as compact segments and names the database that samples belong to. It also checks the configuration of a deployment, derives the page key under which the data of a timestamp is stored, and keeps segments under such keys in a store: one `Store` interface, with an implementation on DynamoDB. Its `Recorder` collects the samples of an environment in memory and writes them to the store about once a minute, and its `Reader` turns what the store holds into series: rates, sums, averages, percentiles and the values of gauges over a range of time. In a Lambda function the middleware of package `unwatch/lambda` flushes the `Recorder`, so that the application does not.
 
 ## Installation
 
@@ -112,7 +112,7 @@ func Shutdown(ctx context.Context, rec *unwatch.Recorder) error {
 }
 ```
 
-The application starts every flush:
+The application starts every flush, and in a Lambda function the [middleware](#lambda) does it:
 
 - `FlushIfDue` starts a flush when the oldest sample is older than `FlushInterval`, 60 s by default, or when a segment did not arrive. The flush runs beside the request, and `wait` waits for it, so call it before the handler returns.
 - `Record` does no I/O and does not wait for a flush. `WithDatabase` names the databases of its samples; `Config.DefaultDatabase` receives those of a context that names none.
@@ -120,6 +120,62 @@ The application starts every flush:
 - `Flush`, at shutdown, sends everything that is left and is the only one that returns an error.
 
 A flush ends within `FlushTimeout`, 1 s by default, when the store respects its context. What did not arrive is kept and sent again, unchanged, by the next flush that sends. At most `MemoryCap` rows, 10,000 by default, wait to be sent. `rec.Drops()` counts what was dropped: invalid, undeclared and unbound samples, and rows that were late or beyond the memory cap.
+
+### Lambda
+
+Package `unwatch/lambda` connects a `Recorder` to the life cycle of a Lambda function, in place of `Handle` and `Shutdown` above. Make the `Recorder` once, with `Setup(store, lambdacontext.LogStreamName)`. `Start` is then the one line in `main`: it runs your handler with the flushes around it, and flushes at shutdown. Add these declarations to the program above, with the imports `context` and `unwatchlambda "github.com/fogfish/unwatch/lambda"`:
+
+```go
+type Event struct {
+	Tenant string `json:"tenant"`
+}
+
+type Reply struct {
+	Tenant string `json:"tenant"`
+}
+
+// Serve runs the function. It does not return.
+func Serve(rec *unwatch.Recorder) {
+	unwatchlambda.Start(rec, func(ctx context.Context, event Event) (Reply, error) {
+		tenant := unwatch.DB(gold.ToIRI[Tenant](event.Tenant))
+		rec.Record(unwatch.WithDatabase(ctx, tenant), requests.Add(1))
+		return Reply(event), nil
+	})
+}
+```
+
+`WrapFor` takes a rule that names the databases of each event, so the handler records with its context. Start it with `lambda.StartWithOptions`, and give `OnShutdown` to the runtime library for the flush at shutdown. Add these declarations too, with the import `github.com/aws/aws-lambda-go/lambda`:
+
+```go
+type Fleet struct{}
+
+// Databases names the databases of an event: its tenant and the whole fleet.
+func Databases(_ context.Context, event Event) []unwatch.Database {
+	if event.Tenant == "" {
+		return nil
+	}
+
+	return []unwatch.Database{
+		unwatch.DB(gold.ToIRI[Tenant](event.Tenant)),
+		unwatch.DB(gold.ToIRI[Fleet]("all")),
+	}
+}
+
+// ServeTenants runs the function for several tenants. It does not return.
+func ServeTenants(rec *unwatch.Recorder) {
+	count := func(ctx context.Context, event Event) (Reply, error) {
+		rec.Record(ctx, requests.Add(1))
+		return Reply(event), nil
+	}
+
+	lambda.StartWithOptions(
+		unwatchlambda.WrapFor(rec, Databases, count),
+		lambda.WithEnableSIGTERM(unwatchlambda.OnShutdown(rec)),
+	)
+}
+```
+
+A due flush runs beside the handler and is joined before the return. With `EveryInvocation` as `FlushInterval`, each invocation sends its own samples before it returns. No flush runs into the last 100 ms of an invocation, and the result, error and panic of the handler are not changed. The flush at shutdown is a best effort. [`lambda/example`](lambda/example/main.go) is a complete function in direct mode on DynamoDB.
 
 ### Read
 
@@ -384,7 +440,9 @@ A push to `main` that changes a Go file, `go.mod` or `go.sum` since the last rel
 - the carrier sink
 - `Drain` and `Absorb`
 - the slog handler, and with it the explicit database of a sample
-- the Lambda middleware
+- `WrapCarrier` and the `Carrier` type of package `lambda`
+- flushing after the response through a Lambda extension: every flush is joined before the return
+- deployment with CDK: the example function is compiled and not deployed
 - the carrier payload of rows of absolute time
 - slog attributes
 - OpenTelemetry mapping

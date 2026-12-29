@@ -175,7 +175,14 @@
 //
 //	rec.Record(unwatch.WithDatabase(ctx, tenant), requests.Add(1))
 //
-// The application starts every flush. Call FlushIfDue at the start of each
+// The application starts every flush, itself or, in a Lambda function, with the
+// middleware of package github.com/fogfish/unwatch/lambda. Its Start is the one
+// line in the main of a function, and it makes the calls below around the
+// handler and at shutdown:
+//
+//	unwatchlambda.Start(rec, handler)
+//
+// Without the middleware, call FlushIfDue at the start of each
 // request, and the function that it returns before the handler returns: a flush
 // is due when the oldest sample is older than FlushInterval, or when a segment
 // did not arrive. FlushIfEveryCall, at the end of the request, flushes if the
@@ -306,7 +313,11 @@
 // Consolidator, the carrier payload of rows of absolute time, slog attributes,
 // the OpenTelemetry mapping, the queue sink of queue mode, the carrier sink,
 // Drain and Absorb, the slog handler, and with it the explicit database of a
-// sample, the Lambda middleware, the serialised configuration, read-only
-// archives, a user interface and alerting. Nothing consolidates pages yet,
-// although the Reader reads consolidated segments already.
+// sample, WrapCarrier and the Carrier type of package
+// github.com/fogfish/unwatch/lambda, flushing after the response through a
+// Lambda extension (every flush is joined before the return), deployment with
+// CDK (the example function is compiled and not deployed), the serialised
+// configuration, read-only archives, a user interface and alerting. Nothing
+// consolidates pages yet, although the Reader reads consolidated segments
+// already.
 package unwatch

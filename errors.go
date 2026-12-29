@@ -65,8 +65,9 @@ const ErrInvalidPage = faults.Type("invalid page")
 // streams or a nil sender, direct.New for a nil store or an empty environment
 // name, and Send of a direct.Sink that direct.New did not make. NewReader
 // returns it for a schema without streams or a nil store, and Reader.Fetch and
-// Reader.FetchAll for a Reader that NewReader did not make. Match it with
-// errors.Is.
+// Reader.FetchAll for a Reader that NewReader did not make. A handler that
+// package github.com/fogfish/unwatch/lambda wraps returns it when the handler
+// that was given to it is nil. Match it with errors.Is.
 const ErrInvalidConfig = faults.Type("invalid config")
 
 // ErrNotImplemented is the error of a capability that is not implemented yet.
