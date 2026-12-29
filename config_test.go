@@ -27,7 +27,58 @@ func defaultConfig() unwatch.Config {
 		Window:        300 * time.Second,
 		LateLimit:     24 * time.Hour,
 		Archives:      defaultArchives(),
+		MemoryCap:     10_000,
 	}
+}
+
+func TestConfigFillsMemoryCap(t *testing.T) {
+	t.Parallel()
+
+	want := defaultConfig()
+	acceptedConfig(t, unwatch.Config{}, want)
+
+	want.MemoryCap = 3
+	acceptedConfig(t, unwatch.Config{MemoryCap: 3}, want)
+}
+
+func TestConfigRefusesNegativeMemoryCap(t *testing.T) {
+	t.Parallel()
+
+	refusedConfig(t, unwatch.Config{MemoryCap: -1}, "MemoryCap")
+}
+
+func TestConfigKeepsDefaultDatabaseAndClock(t *testing.T) {
+	t.Parallel()
+
+	config := unwatch.Config{
+		DefaultDatabase: acme(),
+		Clock:           func() time.Time { return exampleTime },
+	}
+	effective, err := config.Resolve()
+
+	it.Then(t).Must(
+		it.Nil(err),
+		it.True(effective.Clock != nil),
+	)
+	it.Then(t).Should(
+		it.Equal(effective.DefaultDatabase, acme()),
+		it.Equal(effective.Clock(), exampleTime),
+	)
+}
+
+func TestConfigLeavesClockUnset(t *testing.T) {
+	t.Parallel()
+
+	effective, err := unwatch.Config{}.Resolve()
+	again, errAgain := effective.Resolve()
+
+	it.Then(t).Should(
+		it.Nil(err),
+		it.Nil(errAgain),
+		it.True(effective.Clock == nil),
+		it.Equal(effective.MemoryCap, 10_000),
+		it.Equiv(again, effective),
+	)
 }
 
 func changed(id int, change func(*unwatch.Archive)) []unwatch.Archive {

@@ -57,6 +57,16 @@ type Config struct {
 	// 1 hour, kept 2 days; ID 1 with 15 minutes in 4 hours, kept 32 days; and
 	// ID 2 with 4 hours in 1 day, kept 400 days.
 	Archives []Archive
+	// MemoryCap is how many rows may wait in a Recorder to be sent, those of
+	// kept segments included. The rows that a running flush is sending do not
+	// count. The default is 10,000.
+	MemoryCap int
+	// DefaultDatabase receives the samples of requests that are not bound to a
+	// database. The zero Database, the default, means that there is none.
+	DefaultDatabase Database
+	// Clock tells the time. Nil, the default, stands for time.Now. It must be
+	// safe for concurrent use.
+	Clock func() time.Time
 }
 
 const (
@@ -64,6 +74,7 @@ const (
 	defaultFlushTimeout  = time.Second
 	defaultLateLimit     = 24 * time.Hour
 	maxWindow            = 300 * time.Second
+	defaultMemoryCap     = 10_000
 )
 
 // Resolve returns a checked copy of the configuration with every default filled
@@ -73,8 +84,9 @@ const (
 //
 // It returns ErrNotImplemented for the sink Queue, before every other check. It
 // returns ErrInvalidConfig for any other sink but Direct, a FlushInterval that
-// is negative and not EveryInvocation, a negative FlushTimeout or LateLimit, a
-// Window that is negative or above 300 s, and for archives that break a rule:
+// is negative and not EveryInvocation, a negative FlushTimeout, LateLimit or
+// MemoryCap, a Window that is negative or above 300 s, and for archives that
+// break a rule:
 //
 //   - each archive is one that Archive.At accepts, and no two share an ID;
 //   - the Step of the next coarser archive is a larger multiple of the finer
@@ -106,14 +118,15 @@ func (config Config) withDefaults() Config {
 		archives = defaultArchives()
 	}
 
-	return Config{
-		Sink:          config.Sink,
-		FlushInterval: cmp.Or(config.FlushInterval, defaultFlushInterval),
-		FlushTimeout:  cmp.Or(config.FlushTimeout, defaultFlushTimeout),
-		Window:        cmp.Or(config.Window, maxWindow),
-		LateLimit:     cmp.Or(config.LateLimit, defaultLateLimit),
-		Archives:      archives,
-	}
+	effective := config
+	effective.FlushInterval = cmp.Or(config.FlushInterval, defaultFlushInterval)
+	effective.FlushTimeout = cmp.Or(config.FlushTimeout, defaultFlushTimeout)
+	effective.Window = cmp.Or(config.Window, maxWindow)
+	effective.LateLimit = cmp.Or(config.LateLimit, defaultLateLimit)
+	effective.MemoryCap = cmp.Or(config.MemoryCap, defaultMemoryCap)
+	effective.Archives = archives
+
+	return effective
 }
 
 func defaultArchives() []Archive {
@@ -150,6 +163,8 @@ func (config Config) checkSettings() error {
 		return errWindow.With(ErrInvalidConfig, config.Window)
 	case config.LateLimit < 0:
 		return errLateLimitNegative.With(ErrInvalidConfig, config.LateLimit)
+	case config.MemoryCap < 0:
+		return errMemoryCap.With(ErrInvalidConfig, config.MemoryCap)
 	}
 
 	return nil

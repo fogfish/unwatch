@@ -6,9 +6,11 @@
 // https://github.com/fogfish/unwatch
 //
 
-// Package storetest holds a store in memory and the conformance suite of
-// unwatch.Store, for the tests of this module. A store passes the suite when it
-// behaves as the port promises.
+// Package storetest holds a store in memory, an observer of a store and the
+// conformance suite of unwatch.Store, for the tests of this module. A store
+// passes the suite when it behaves as the port promises. An Observer records the
+// updates of a store and, by a Plan, fails them before or after they are applied
+// or lets them hang.
 //
 //	func TestConform(t *testing.T) {
 //		storetest.Conform(t, func(t *testing.T) unwatch.Store {

@@ -148,23 +148,86 @@
 //		}
 //	}
 //
-// Every value of this package is immutable and safe for concurrent use, PageKey
-// and SegmentID included, except Rows, Config and Chunk. Rows changes in place
-// and needs a lock when goroutines share it. The owner of a Config can change
-// its fields, and its copies share the list of archives; Resolve only reads
-// them, and goroutines may share a Config while nobody changes it. A Chunk
-// holds the bytes of its segments, which its owner can change, and goroutines
-// may share it while nobody does. A Store is safe for concurrent use. It does
-// not keep the bytes given to Append, and the bytes of a chunk that it yields
-// belong to the caller; NewChunk keeps the map and the bytes that it is given.
-// Neither this package nor a store starts a goroutine or keeps mutable package
-// state. No function of this package panics.
+// A Recorder holds the samples of one environment in memory and sends them as
+// segments through a Sender, its sink. The sink of direct mode is that of
+// package github.com/fogfish/unwatch/sink/direct, which writes each segment to
+// a Store with one update. Make both once in each environment:
 //
-// Not implemented yet: recording of samples, removal of duplicates, the
-// calculation of segment ids, choosing chunks, creation of the DynamoDB table
-// and its TTL, consolidation of pages, a store without TTL events, with the
+//	sink, err := direct.New(store, environment, config)
+//	if err != nil {
+//		return err
+//	}
+//
+//	rec, err := unwatch.NewRecorder(config, schema, sink)
+//	if err != nil {
+//		return err
+//	}
+//
+// The environment name, such as the log stream name of a Lambda function, tells
+// the writers of one page apart, so two sinks that run at the same time must not
+// share it.
+//
+// WithDatabase binds a context to databases, and Record folds each sample into
+// the rows of those databases, or of the DefaultDatabase of the configuration if
+// the context is bound to none. Record returns nothing, does no I/O and does not
+// wait for a flush:
+//
+//	rec.Record(unwatch.WithDatabase(ctx, tenant), requests.Add(1))
+//
+// The application starts every flush. Call FlushIfDue at the start of each
+// request, and the function that it returns before the handler returns: a flush
+// is due when the oldest sample is older than FlushInterval, or when a segment
+// did not arrive. FlushIfEveryCall, at the end of the request, flushes if the
+// FlushInterval is EveryInvocation. Flush, at shutdown, sends everything that is
+// left, and only it returns an error:
+//
+//	wait := rec.FlushIfDue(ctx)
+//	rec.Record(unwatch.WithDatabase(ctx, tenant), requests.Add(1))
+//	wait()
+//	rec.FlushIfEveryCall(ctx)
+//
+//	// at shutdown
+//	err = rec.Flush(ctx)
+//
+// What did not arrive is kept and sent again, unchanged, by the next flush that
+// sends. Drops counts what the Recorder dropped: samples that are not valid,
+// whose stream the schema does not have or that have no database, and rows that
+// are older than LateLimit or are the oldest beyond MemoryCap:
+//
+//	drops := rec.Drops()
+//	fmt.Println(drops.Invalid, drops.Undeclared, drops.Unbound, drops.Late, drops.Overflow)
+//
+// Memory is bounded. At most MemoryCap rows wait in a Recorder to be sent, those
+// of kept segments included, and a running flush holds at most as many again.
+// Between two calls of Send the direct sink remembers the chunks of at most
+// MemoryCap pages. Rows.Add to a cell and bucket that already exist allocates no
+// memory, and neither does Record of a sample whose row and bucket exist. Time
+// is bounded too: a flush ends within FlushTimeout, or at an earlier deadline of
+// its context, when the Sender returns once its context is done, as the direct
+// sink does over a store that respects its context.
+//
+// Every value of this package is immutable and safe for concurrent use, PageKey
+// and SegmentID included, except Rows, Config, Chunk, Recorder, Delivery and
+// Drops. Rows changes in place and needs a lock when goroutines share it. The
+// owner of a Config can change its fields, and its copies share the list of
+// archives; Resolve only reads them, and goroutines may share a Config while
+// nobody changes it. A Chunk and a Delivery hold the bytes of segments, which
+// their owner can change, and goroutines may share them while nobody does. A
+// Drops is a plain value that its holder can change, and goroutines may share it
+// while nobody does. A Recorder and a direct.Sink change in place and are safe
+// for concurrent use. A Store is safe for concurrent use. It does not keep the
+// bytes given to Append, and the bytes of a chunk that it yields belong to the
+// caller; NewChunk keeps the map and the bytes that it is given. Only a due
+// flush of a Recorder and Send of the direct sink start goroutines, Send at most
+// 16, and none outlives its flush; a store starts none. Neither this package, a
+// sink nor a store keeps mutable package state. No function of this package
+// panics.
+//
+// Not implemented yet: removal of duplicates, creation of the DynamoDB table and
+// its TTL, consolidation of pages, a store without TTL events, with the
 // scheduled job that calls the Consolidator, the carrier payload of rows of
 // absolute time, percentiles and other read functions, slog attributes, the
-// OpenTelemetry mapping, queue mode, the serialised configuration and read-only
-// archives.
+// OpenTelemetry mapping, the queue sink of queue mode, the carrier sink, Drain
+// and Absorb, the slog handler, and with it the explicit database of a sample,
+// the Lambda middleware, the serialised configuration and read-only archives.
 package unwatch

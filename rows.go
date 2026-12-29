@@ -87,6 +87,21 @@ func (r *Rows) fold(k key, s summary, counted buckets) {
 	r.cells[k] = s
 }
 
+// count returns how many cells r, which is not nil, holds.
+func (r *Rows) count() int {
+	return len(r.cells)
+}
+
+// removeOne removes one cell of r, any one of them: the caller uses it where all
+// cells are of one row, and so are equally old. It does nothing for empty Rows.
+func (r *Rows) removeOne() {
+	for k := range r.cells {
+		delete(r.cells, k)
+
+		return
+	}
+}
+
 // Merge adds the cells of other to r. It changes r only, and the two share no
 // data. Both must have the same step, and neither may be nil or zero, otherwise
 // it returns an error that matches ErrInvalidStep and changes nothing.

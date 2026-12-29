@@ -42,6 +42,9 @@ func CheckAppend(ctx context.Context, key unwatch.PageKey, id unwatch.SegmentID,
 	return ctx.Err()
 }
 
+// sortKeyLength is the number of characters of the sort key of a chunk.
+const sortKeyLength = 8
+
 // Span is the pages of a range, as the first 6 characters of their sort keys.
 type Span struct {
 	// First is the prefix of the page that holds the start of the range.
@@ -79,11 +82,17 @@ func NewSpan(archives []unwatch.Archive, db unwatch.Database, archive int, from,
 	return Span{First: first, Last: last, Empty: from.After(to)}, nil
 }
 
+// Base returns the bytes of a stored chunk without segments: the names and
+// values of its database, its sort key and its expiry.
+func Base(db unwatch.Database, expiry time.Time) int {
+	return len("db") + len(db.String()) +
+		len("page") + sortKeyLength +
+		len("t") + sizeOfNumber(expiry.Unix())
+}
+
 // Size returns the bytes of the names and values of a stored chunk.
 func Size(db unwatch.Database, chunk unwatch.Chunk) int {
-	size := len("db") + len(db.String()) +
-		len("page") + len(chunk.SortKey()) +
-		len("t") + sizeOfNumber(chunk.Expiry().Unix())
+	size := Base(db, chunk.Expiry())
 
 	for id, segment := range chunk.Segments() {
 		size += len(id.String()) + len(segment)

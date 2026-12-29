@@ -189,6 +189,29 @@ func TestSpanOfPages(t *testing.T) {
 	}
 }
 
+func TestBaseOfTheExampleItem(t *testing.T) {
+	t.Parallel()
+
+	it.Then(t).Should(
+		it.Equal(item.Base(acme(), time.Unix(1798624800, 0)), 32),
+	)
+}
+
+func TestSizeIsBaseAndSegments(t *testing.T) {
+	t.Parallel()
+
+	expiry := time.Unix(1798624800, 0)
+	chunk, err := unwatch.NewChunk("00apgx00", expiry, map[unwatch.SegmentID][]byte{
+		segmentID(t, "4k9x02ma"): make([]byte, 35),
+		segmentID(t, "b71qzz0e"): make([]byte, 876),
+	})
+
+	it.Then(t).Should(
+		it.Nil(err),
+		it.Equal(item.Size(acme(), chunk), item.Base(acme(), expiry)+8+35+8+876),
+	)
+}
+
 func TestSizeOfTheExampleItem(t *testing.T) {
 	t.Parallel()
 

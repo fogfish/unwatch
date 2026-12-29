@@ -9,12 +9,60 @@
 package unwatch_test
 
 import (
+	"context"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/fogfish/it/v2"
 	"github.com/fogfish/unwatch"
 )
+
+func benchmarkRecord(b *testing.B, ctx context.Context, sample unwatch.Sample) {
+	_, recorder, err := assembled(unwatch.Config{
+		DefaultDatabase: globex(),
+		Clock:           func() time.Time { return exampleTime },
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	recorder.Record(ctx, sample)
+
+	b.ReportAllocs()
+	for b.Loop() {
+		recorder.Record(ctx, sample)
+	}
+}
+
+func BenchmarkRecorderRecord(b *testing.B) {
+	one, unbound := bound(acme()), context.Background()
+
+	b.Run("counter", func(b *testing.B) { benchmarkRecord(b, one, requests.Add(1)) })
+	b.Run("histogram", func(b *testing.B) { benchmarkRecord(b, one, latency.Observe(98)) })
+	b.Run("counter to the default", func(b *testing.B) { benchmarkRecord(b, unbound, requests.Add(1)) })
+	b.Run("histogram to the default", func(b *testing.B) { benchmarkRecord(b, unbound, latency.Observe(98)) })
+}
+
+func TestRecordAllocations(t *testing.T) {
+	f := recording(t, unwatch.Config{DefaultDatabase: globex()})
+	one, unbound := bound(acme()), context.Background()
+	counter, histogram := requests.Add(1), latency.Observe(98)
+	record := func() {
+		f.recorder.Record(one, counter, histogram)
+		f.recorder.Record(unbound, counter, histogram)
+	}
+	record()
+
+	allocations := testing.AllocsPerRun(100, record)
+
+	it.Then(t).Should(
+		it.Equal(allocations, 0),
+		it.Seq(flushedInto(t, f, acme(), globex())).Equal(
+			"tenant:acme 09:05 1 102 0 0", "tenant:acme 09:05 3 9996 102 0",
+			"tenant:globex 09:05 1 102 0 0", "tenant:globex 09:05 3 9996 102 0",
+		),
+	)
+}
 
 func benchmarkAdd(b *testing.B, sample unwatch.Sample) {
 	at := clock(9, 5, 0)

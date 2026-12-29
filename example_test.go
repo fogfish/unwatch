@@ -9,6 +9,7 @@
 package unwatch_test
 
 import (
+	"context"
 	"encoding/hex"
 	stderrors "errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/fogfish/gold"
 	"github.com/fogfish/unwatch"
+	"github.com/fogfish/unwatch/internal/storetest"
 )
 
 type Gateway struct{}
@@ -377,6 +379,122 @@ func ExampleConfig_Resolve() {
 	fmt.Println(config.FlushInterval, config.LateLimit, len(config.Archives))
 	// Output:
 	// 5m0s 24h0m0s 3
+}
+
+// exampleRecorder returns a Recorder over a store in memory, with a clock that
+// the example moves.
+func exampleRecorder(config unwatch.Config, now *time.Time) (*storetest.Observer, *unwatch.Recorder, error) {
+	config.Clock = func() time.Time { return *now }
+
+	return assembled(config)
+}
+
+// printStored prints each stored cell as database, minute, stream number, sum,
+// count and last value.
+func printStored(store unwatch.Store, databases ...unwatch.Database) {
+	lines, err := linesOf(store, databases...)
+	if err != nil {
+		fmt.Println(err)
+	}
+	for _, line := range lines {
+		fmt.Println(line)
+	}
+}
+
+func ExampleRecorder() {
+	now := exampleTime
+	store, recorder, err := exampleRecorder(unwatch.Config{}, &now)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	ctx := context.Background()
+	recorder.Record(unwatch.WithDatabase(ctx, acme()), requests.Add(1))
+	recorder.Record(unwatch.WithDatabase(ctx, globex()), requests.Add(2))
+	recorder.FlushIfDue(ctx)()
+	fmt.Println(len(store.Updates()), "updates")
+
+	now = now.Add(2 * time.Minute)
+	recorder.FlushIfDue(ctx)()
+	printStored(store, acme(), globex())
+	// Output:
+	// 0 updates
+	// tenant:acme 09:05 1 1 0 0
+	// tenant:globex 09:05 1 2 0 0
+}
+
+func ExampleWithDatabase() {
+	now := exampleTime
+	store, recorder, err := exampleRecorder(unwatch.Config{}, &now)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	ctx := unwatch.WithDatabase(context.Background(), acme(), tenant("fleet"))
+	recorder.Record(ctx, requests.Add(1))
+	recorder.Record(unwatch.WithDatabase(ctx, globex()), requests.Add(2))
+
+	if err := recorder.Flush(ctx); err != nil {
+		fmt.Println(err)
+	}
+	printStored(store, acme(), tenant("fleet"), globex())
+	// Output:
+	// tenant:acme 09:05 1 1 0 0
+	// tenant:fleet 09:05 1 1 0 0
+	// tenant:globex 09:05 1 2 0 0
+}
+
+func ExampleRecorder_Flush() {
+	now := exampleTime
+	store, recorder, err := exampleRecorder(unwatch.Config{}, &now)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	ctx := context.Background()
+	recorder.Record(unwatch.WithDatabase(ctx, acme()), requests.Add(1))
+
+	store.Script(failing(true))
+	fmt.Println(stderrors.Is(recorder.Flush(ctx), errStoreFailed))
+	store.Script(nil)
+	fmt.Println(recorder.Flush(ctx))
+
+	fmt.Println(len(store.Updates()), "updates")
+	printStored(store, acme())
+	// Output:
+	// true
+	// <nil>
+	// 2 updates
+	// tenant:acme 09:05 1 1 0 0
+}
+
+func ExampleRecorder_Drops() {
+	now := exampleTime
+	store, recorder, err := exampleRecorder(unwatch.Config{MemoryCap: 3}, &now)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	ctx := unwatch.WithDatabase(context.Background(), acme())
+	for i := range 5 {
+		recorder.Record(ctx, requests.Add(int64(i+1)))
+		now = now.Add(time.Minute)
+	}
+
+	if err := recorder.Flush(ctx); err != nil {
+		fmt.Println(err)
+	}
+	fmt.Println(recorder.Drops().Overflow, "rows dropped")
+	printStored(store, acme())
+	// Output:
+	// 2 rows dropped
+	// tenant:acme 09:07 1 3 0 0
+	// tenant:acme 09:08 1 4 0 0
+	// tenant:acme 09:09 1 5 0 0
 }
 
 func ExampleNewRows() {

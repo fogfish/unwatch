@@ -54,7 +54,10 @@ const ErrInvalidPage = faults.Type("invalid page")
 // the field, or "archive N" with the ID. ddb.New returns it for a nil client or
 // an empty table name, and a Store for a range of an archive that is not
 // configured, with "archive N" in the text. Append of a ddb.Store that ddb.New
-// did not make returns it too. Match it with errors.Is.
+// did not make returns it too. NewRecorder returns it for a schema without
+// streams or a nil sender, direct.New for a nil store or an empty environment
+// name, and Send of a direct.Sink that direct.New did not make. Match it with
+// errors.Is.
 const ErrInvalidConfig = faults.Type("invalid config")
 
 // ErrNotImplemented is the error of a capability that is not implemented yet.
@@ -103,6 +106,13 @@ const (
 	errArchiveStepOfPage = faults.Safe3[int, time.Duration, time.Duration]("archive %d: step %s does not divide page %s")
 )
 
+const (
+	errRecorderSchema = faults.Type("new recorder: schema has no streams")
+	errRecorderSender = faults.Type("new recorder: sender is nil")
+)
+
+const errFlushNotStarted = faults.Type("flush: not started")
+
 const errQueueMode = faults.Type("Sink Queue: queue mode, with its check of the SQS message retention against LateLimit, is not implemented")
 
 const (
@@ -111,6 +121,7 @@ const (
 	errFlushTimeout      = faults.Safe1[time.Duration]("FlushTimeout %s is negative")
 	errWindow            = faults.Safe1[time.Duration]("Window %s is not between 0 and 300s")
 	errLateLimitNegative = faults.Safe1[time.Duration]("LateLimit %s is negative")
+	errMemoryCap         = faults.Safe1[int]("MemoryCap %d is negative")
 )
 
 const (

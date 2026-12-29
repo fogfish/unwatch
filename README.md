@@ -1,7 +1,7 @@
 # unwatch
 Round-Robin Database and Observability for Serverless Applications
 
-`unwatch` is a Go library. Today it declares the metric streams of an application as typed values, identifies each one by a URN, checks them into a schema, makes samples, aggregates them into rows of time, encodes those rows as compact segments and names the database that samples belong to. It also checks the configuration of a deployment, derives the page key under which the data of a timestamp is stored, and keeps segments under such keys in a store: one `Store` interface, with an implementation on DynamoDB.
+`unwatch` is a Go library. Today it declares the metric streams of an application as typed values, identifies each one by a URN, checks them into a schema, makes samples, aggregates them into rows of time, encodes those rows as compact segments and names the database that samples belong to. It also checks the configuration of a deployment, derives the page key under which the data of a timestamp is stored, and keeps segments under such keys in a store: one `Store` interface, with an implementation on DynamoDB. Its `Recorder` collects the samples of an environment in memory and writes them to the store about once a minute.
 
 ## Installation
 
@@ -74,6 +74,52 @@ func main() {
 	fmt.Println(tenant != unwatch.Database{})
 }
 ```
+
+### Record and write
+
+A `Recorder` holds the samples of one environment, such as one Lambda instance, in memory and sends them through a sink. The sink of package `sink/direct` writes each segment to a `Store` with one update. You supply the store, such as the one of [Storage](#storage). Add these functions to the program above, with the imports `context` and `github.com/fogfish/unwatch/sink/direct`:
+
+```go
+// Setup makes the Recorder of one environment. Call it once. The name of the
+// environment, such as its log stream name, tells the writers of one page
+// apart, so two environments that run at the same time must not share it.
+func Setup(store unwatch.Store, environment string) (*unwatch.Recorder, error) {
+	schema, err := Schema()
+	if err != nil {
+		return nil, err
+	}
+
+	config := unwatch.Config{}
+	sink, err := direct.New(store, environment, config)
+	if err != nil {
+		return nil, err
+	}
+
+	return unwatch.NewRecorder(config, schema, sink)
+}
+
+// Handle serves one request of a tenant.
+func Handle(ctx context.Context, rec *unwatch.Recorder, tenant unwatch.Database) {
+	wait := rec.FlushIfDue(ctx)
+	rec.Record(unwatch.WithDatabase(ctx, tenant), requests.Add(1), latency.With("query").Observe(12))
+	wait()
+	rec.FlushIfEveryCall(ctx)
+}
+
+// Shutdown writes what is still in memory.
+func Shutdown(ctx context.Context, rec *unwatch.Recorder) error {
+	return rec.Flush(ctx)
+}
+```
+
+The application starts every flush:
+
+- `FlushIfDue` starts a flush when the oldest sample is older than `FlushInterval`, 60 s by default, or when a segment did not arrive. The flush runs beside the request, and `wait` waits for it, so call it before the handler returns.
+- `Record` does no I/O and does not wait for a flush. `WithDatabase` names the databases of its samples; `Config.DefaultDatabase` receives those of a context that names none.
+- `FlushIfEveryCall` flushes only when `FlushInterval` is `EveryInvocation`.
+- `Flush`, at shutdown, sends everything that is left and is the only one that returns an error.
+
+A flush ends within `FlushTimeout`, 1 s by default, when the store respects its context. What did not arrive is kept and sent again, unchanged, by the next flush that sends. At most `MemoryCap` rows, 10,000 by default, wait to be sent. `rec.Drops()` counts what was dropped: invalid, undeclared and unbound samples, and rows that were late or beyond the memory cap.
 
 ### Stream numbers
 
@@ -268,14 +314,15 @@ A push to `main` that changes a Go file, `go.mod` or `go.sum` since the last rel
 
 ## Not implemented yet
 
-- recording of samples
 - removal of duplicates
-- calculation of segment ids
-- choosing chunks
 - creation of the DynamoDB table and its TTL
 - consolidation of pages
 - a store without TTL events, with the scheduled job that calls the Consolidator
-- queue mode
+- the queue sink of queue mode: a `Config` with the sink `Queue` is refused with `ErrNotImplemented`
+- the carrier sink
+- `Drain` and `Absorb`
+- the slog handler, and with it the explicit database of a sample
+- the Lambda middleware
 - the carrier payload of rows of absolute time
 - percentiles and other read functions
 - slog attributes
