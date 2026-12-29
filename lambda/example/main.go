@@ -9,11 +9,13 @@
 // The program example is a complete Lambda function in direct mode. It counts
 // the requests of each tenant and of the whole fleet, records how long they
 // take, and the middleware of unwatch/lambda writes the samples to the DynamoDB
-// table "unwatch".
+// table that the variable TABLE names. The app of
+// github.com/fogfish/unwatch/iac/example deploys it.
 package main
 
 import (
 	"context"
+	"os"
 	"time"
 
 	"github.com/aws/aws-lambda-go/lambda"
@@ -23,34 +25,9 @@ import (
 	"github.com/fogfish/gold"
 	"github.com/fogfish/unwatch"
 	unwatchlambda "github.com/fogfish/unwatch/lambda"
+	"github.com/fogfish/unwatch/lambda/example/telemetry"
 	"github.com/fogfish/unwatch/sink/direct"
 	"github.com/fogfish/unwatch/store/ddb"
-)
-
-type (
-	// Gateway is the namespace of the streams.
-	Gateway struct{}
-	// Requests is the stream that counts requests.
-	Requests struct{}
-	// Latency is the stream of the time that requests take.
-	Latency struct{}
-	// Tenant is the kind of database that holds the history of one tenant.
-	Tenant struct{}
-	// Fleet is the kind of database that holds the history of all tenants.
-	Fleet struct{}
-)
-
-var gateway unwatch.Domain[Gateway]
-
-// The number of each stream, unique in the schema. Add new ones at the end only.
-const (
-	numRequests = iota + 1
-	numLatency
-)
-
-var (
-	requests = gateway.Counter[Requests](numRequests)
-	latency  = gateway.Histogram[Latency](numLatency, unwatch.Millisecond)
 )
 
 type event struct {
@@ -90,14 +67,14 @@ func run() error {
 
 // recorder makes the Recorder of this environment, which its log stream names.
 func recorder(client *dynamodb.Client) (*unwatch.Recorder, error) {
-	settings := unwatch.Config{}
+	settings := telemetry.Config()
 
-	schema, err := unwatch.NewSchema(requests, latency)
+	schema, err := telemetry.Schema()
 	if err != nil {
 		return nil, err
 	}
 
-	store, err := ddb.New(client, "unwatch", settings)
+	store, err := ddb.New(client, os.Getenv("TABLE"), settings)
 	if err != nil {
 		return nil, err
 	}
@@ -117,8 +94,8 @@ func databases(_ context.Context, in event) []unwatch.Database {
 	}
 
 	return []unwatch.Database{
-		unwatch.DB(gold.ToIRI[Tenant](in.Tenant)),
-		unwatch.DB(gold.ToIRI[Fleet]("all")),
+		unwatch.DB(gold.ToIRI[telemetry.Tenant](in.Tenant)),
+		unwatch.DB(gold.ToIRI[telemetry.Fleet]("all")),
 	}
 }
 
@@ -128,7 +105,7 @@ func handler(rec *unwatch.Recorder) func(context.Context, event) (reply, error) 
 	return func(ctx context.Context, in event) (reply, error) {
 		started := time.Now()
 		out := reply(in)
-		rec.Record(ctx, requests.Add(1), latency.Observe(time.Since(started).Milliseconds()))
+		rec.Record(ctx, telemetry.Served.Add(1), telemetry.Elapsed.Observe(time.Since(started).Milliseconds()))
 
 		return out, nil
 	}

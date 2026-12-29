@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte(`{"Records":[{"eventName":"REMOVE","userIdentity":{"type":"Service","principalId":"dynamodb.amazonaws.com"},"dynamodb":{"Keys":{"prefix":{"S":"tenant:acme"},"suffix":{"S":"00apgx00"}},"OldImage":{"prefix":{"S":"tenant:acme"},"suffix":{"S":"00apgx00"},"t":{"N":"1798624800"},"4k9x02ma":{"B":"AQUDAgMEAQcBA/QEYrgCAzQBAwEO"}},"SequenceNumber":"1"}}]}`)

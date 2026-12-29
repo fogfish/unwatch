@@ -157,6 +157,32 @@ func (r *Rows) Coarsen(step time.Duration) (*Rows, error) {
 	return coarse, nil
 }
 
+// Between returns new Rows of the same step with the cells whose row starts at
+// from or later and before to, so that rows can be split by page before they are
+// encoded. From after to gives Rows without cells, and a nil or zero r gives
+// zero Rows.
+//
+// Between does not change r, and the result shares no data with it that can
+// change. The caller owns the result. It is safe to call concurrently with other
+// calls that only read r, not with Add or Merge on r.
+func (r *Rows) Between(from, to time.Time) *Rows {
+	if r.period() <= 0 {
+		return &Rows{}
+	}
+
+	part := &Rows{step: r.step, cells: map[key]summary{}}
+	for k, s := range r.cells {
+		if k.row.Before(from) || !k.row.Before(to) {
+			continue
+		}
+
+		s.buckets = slices.Clone(s.buckets)
+		part.cells[k] = s
+	}
+
+	return part
+}
+
 // Cells iterates the cells of r in the order of row, stream number and label,
 // where a cell without a label comes first. Cells that differ in type only
 // follow the order of the type names. A nil or zero Rows yields nothing.

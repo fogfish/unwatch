@@ -15,7 +15,7 @@ import (
 )
 
 // ErrInvalidSchema is the error of a schema with a wrong declaration. Every
-// error of NewSchema matches it with errors.Is.
+// error of NewSchema and of ParseSchema matches it with errors.Is.
 const ErrInvalidSchema = faults.Type("invalid schema")
 
 // ErrInvalidStep is the error of a step that does not fit. NewRows and
@@ -67,7 +67,12 @@ const ErrInvalidPage = faults.Type("invalid page")
 // returns it for a schema without streams or a nil store, and Reader.Fetch and
 // Reader.FetchAll for a Reader that NewReader did not make. A handler that
 // package github.com/fogfish/unwatch/lambda wraps returns it when the handler
-// that was given to it is nil. Match it with errors.Is.
+// that was given to it is nil. ParseArchives returns it for a text that
+// FormatArchives does not write and for archives that break a rule.
+// consolidator.New returns it for such archives, a schema without streams or a
+// nil store, and Handle of a Consolidator that New did not make. iac.New returns
+// it for a schema without streams, for a field of Props that cannot be used and
+// for settings of the consolidator above 4 KB. Match it with errors.Is.
 const ErrInvalidConfig = faults.Type("invalid config")
 
 // ErrNotImplemented is the error of a capability that is not implemented yet.
@@ -85,8 +90,9 @@ const ErrOutOfRange = faults.Type("out of range")
 
 // ErrInvalidKey is the error of a page key or a segment id that cannot address a
 // segment. Slot.Key returns it for the zero database or the zero Slot,
-// NewSegmentID for a text that is no id, and a Store for a zero key, id or
-// database. Match it with errors.Is.
+// NewSegmentID for a text that is no id, NewDatabase for a text that is no name
+// of a database, and a Store for a zero key, id or database. Match it with
+// errors.Is.
 const ErrInvalidKey = faults.Type("invalid key")
 
 // ErrMalformedChunk is the error of a stored item that a Store does not write,
@@ -104,6 +110,14 @@ const ErrMalformedChunk = faults.Type("malformed chunk")
 const ErrInvalidQuery = faults.Type("invalid query")
 
 const errUnusableName = faults.Type("Go type gives no usable name")
+
+const errDatabaseName = faults.Type("database name is not a kind and an identity separated by ':'")
+
+const (
+	errArchivesText = faults.Type("archives: not the text that FormatArchives writes")
+	errSchemaText   = faults.Type("schema: not the text that FormatSchema writes")
+	errSchemaNumber = faults.Safe1[int]("schema: number %d is not positive or is used twice")
+)
 
 const (
 	errKeyDatabase = faults.Type("page key: database is zero")

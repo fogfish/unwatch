@@ -104,7 +104,7 @@ func TestAppendSendsOneUpdate(t *testing.T) {
 			it.True(input.TableName != nil && *input.TableName == "unwatch"),
 			it.True(input.ConditionExpression == nil),
 			it.Equal(string(input.ReturnValues), "ALL_NEW"),
-			it.Seq(showAll(input.Key)).Equal("db=S:tenant:acme", "page=S:00apgx00"),
+			it.Seq(showAll(input.Key)).Equal("prefix=S:tenant:acme", "suffix=S:00apgx00"),
 			it.Seq(showAll(assigned(input))).Equal("4k9x02ma=B:6162", "t=N:1798624800"),
 		)
 	}
@@ -115,15 +115,15 @@ func TestAppendSizeOfTheReturnedItem(t *testing.T) {
 
 	client := newStub()
 	client.put(attributes{
-		"db":       attrS("tenant:acme"),
-		"page":     attrS("00apgx00"),
+		"prefix":   attrS("tenant:acme"),
+		"suffix":   attrS("00apgx00"),
 		"t":        attrN("1798624800"),
 		"b71qzz0e": attrB(strings.Repeat("b", 35)),
 	})
 
 	size := appended(t, opened(t, client), keyAt(t, 0, 0), "4k9x02ma", strings.Repeat("a", 35))
 
-	it.Then(t).Should(it.Equal(size, 118))
+	it.Then(t).Should(it.Equal(size, 124))
 }
 
 func TestAppendTheSameSegmentTwice(t *testing.T) {
@@ -137,7 +137,7 @@ func TestAppendTheSameSegmentTwice(t *testing.T) {
 	it.Then(t).Should(
 		it.Equal(first, second),
 		it.Seq(showAll(client.item("tenant:acme", "00apgx00"))).Equal(
-			"4k9x02ma=B:6162", "db=S:tenant:acme", "page=S:00apgx00", "t=N:1798624800",
+			"4k9x02ma=B:6162", "prefix=S:tenant:acme", "suffix=S:00apgx00", "t=N:1798624800",
 		),
 	)
 }
@@ -201,7 +201,7 @@ func TestAppendToAForeignItem(t *testing.T) {
 	t.Parallel()
 
 	client := newStub()
-	client.put(attributes{"db": attrS("tenant:acme"), "page": attrS("00apgx00"), "note": attrS("foreign")})
+	client.put(attributes{"prefix": attrS("tenant:acme"), "suffix": attrS("00apgx00"), "note": attrS("foreign")})
 
 	_, err := opened(t, client).Append(context.Background(), keyAt(t, 0, 0), segmentID(t, "4k9x02ma"), []byte("secret"))
 

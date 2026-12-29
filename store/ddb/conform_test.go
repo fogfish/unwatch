@@ -22,7 +22,8 @@ import (
 
 var _ unwatch.Store = (*ddb.Store)(nil)
 
-// Scenario 3.1 from specs/005-dynamodb-store/spec.md
+// Scenario 3.1 from specs/005-dynamodb-store/spec.md and
+// Scenario 3.2 from specs/009-cdk-construct-and-consolidator/spec.md
 func TestStoreConforms(t *testing.T) {
 	t.Parallel()
 
@@ -49,7 +50,8 @@ func written(t *testing.T, store unwatch.Store) (sizes []int, chunks []string) {
 	return sizes, chunks
 }
 
-// Scenario 3.2 from specs/005-dynamodb-store/spec.md
+// Scenario 3.2 from specs/005-dynamodb-store/spec.md and
+// Scenario 3.3 from specs/009-cdk-construct-and-consolidator/spec.md
 func TestStoresAgree(t *testing.T) {
 	t.Parallel()
 
@@ -61,8 +63,8 @@ func TestStoresAgree(t *testing.T) {
 	want := "00apgx00 4k9x02ma=" + strings.Repeat("a", 35) + " b71qzz0e=" + strings.Repeat("b", 35)
 
 	it.Then(t).Should(
-		it.Seq(sizes).Equal(75, 118),
-		it.Seq(sizesInMemory).Equal(75, 118),
+		it.Seq(sizes).Equal(81, 124),
+		it.Seq(sizesInMemory).Equal(81, 124),
 		it.Seq(chunks).Equal(want),
 		it.Seq(chunksInMemory).Equal(want),
 	)

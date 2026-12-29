@@ -39,6 +39,20 @@ func DB[T any](id gold.IRI[T]) Database {
 	return Database{iri: prefix + name}
 }
 
+// NewDatabase returns the database that is stored under the name, as String
+// writes it: a kind and an identity, both not empty, separated by the first ':'.
+// It returns the zero Database and ErrInvalidKey for any other text, and its
+// error does not hold the name. It is safe for concurrent use and does not
+// panic.
+func NewDatabase(name string) (Database, error) {
+	kind, identity, _ := strings.Cut(name, ":")
+	if kind == "" || identity == "" {
+		return Database{}, errDatabaseName.With(ErrInvalidKey)
+	}
+
+	return Database{iri: name}, nil
+}
+
 // String returns the name under which the data of the database is stored, or ""
 // for the zero Database. The name is a stored format and does not change within
 // a major version.

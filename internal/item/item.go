@@ -42,6 +42,17 @@ func CheckAppend(ctx context.Context, key unwatch.PageKey, id unwatch.SegmentID,
 	return ctx.Err()
 }
 
+// The names of the attributes of a stored chunk, beside its segments. The keys
+// are the default ones of dynamo/v4.
+const (
+	// HashKey is the attribute of the database, the hash key.
+	HashKey = "prefix"
+	// SortKey is the attribute of the sort key of the chunk, the range key.
+	SortKey = "suffix"
+	// Expiry is the attribute of the expiry in Unix seconds, the TTL.
+	Expiry = "t"
+)
+
 // sortKeyLength is the number of characters of the sort key of a chunk.
 const sortKeyLength = 8
 
@@ -85,9 +96,9 @@ func NewSpan(archives []unwatch.Archive, db unwatch.Database, archive int, from,
 // Base returns the bytes of a stored chunk without segments: the names and
 // values of its database, its sort key and its expiry.
 func Base(db unwatch.Database, expiry time.Time) int {
-	return len("db") + len(db.String()) +
-		len("page") + sortKeyLength +
-		len("t") + sizeOfNumber(expiry.Unix())
+	return len(HashKey) + len(db.String()) +
+		len(SortKey) + sortKeyLength +
+		len(Expiry) + sizeOfNumber(expiry.Unix())
 }
 
 // Size returns the bytes of the names and values of a stored chunk.

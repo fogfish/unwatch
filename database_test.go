@@ -9,6 +9,9 @@
 package unwatch_test
 
 import (
+	stderrors "errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/fogfish/gold"
@@ -50,6 +53,42 @@ func TestDatabaseNormalisesTheIdentity(t *testing.T) {
 		it.Equal(cast, unwatch.DB(gold.ToIRI[Tenant]("acme"))),
 		it.True(cast != unwatch.DB(gold.IRI[Instance]("acme"))),
 	)
+}
+
+func TestNewDatabaseReadsAStoredName(t *testing.T) {
+	t.Parallel()
+
+	for _, db := range []unwatch.Database{
+		unwatch.DB(gold.ToIRI[Tenant]("acme")),
+		unwatch.DB(gold.ToIRI[Instance]("i-7f3a")),
+		unwatch.DB(gold.ToIRI[Tenant]("a:b")),
+	} {
+		read, err := unwatch.NewDatabase(db.String())
+
+		it.Then(t).Should(it.Nil(err), it.Equal(read, db))
+	}
+}
+
+func TestNewDatabaseSplitsAtTheFirstColon(t *testing.T) {
+	t.Parallel()
+
+	db, err := unwatch.NewDatabase("a:b:c")
+
+	it.Then(t).Should(it.Nil(err), it.Equal(db.String(), "a:b:c"))
+}
+
+func TestNewDatabaseRefusesWhatIsNoName(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"", "acme", ":acme", "tenant:"} {
+		db, err := unwatch.NewDatabase(name)
+
+		it.Then(t).Should(
+			it.True(stderrors.Is(err, unwatch.ErrInvalidKey)),
+			it.Equal(db, unwatch.Database{}),
+			it.True(name == "" || !strings.Contains(fmt.Sprint(err), name)),
+		)
+	}
 }
 
 func TestNoDatabase(t *testing.T) {

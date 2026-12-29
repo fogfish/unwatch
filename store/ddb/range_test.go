@@ -170,8 +170,8 @@ func TestRangeFirstQuery(t *testing.T) {
 	it.Then(t).Must(it.Equal(len(sent), 1))
 	for _, input := range sent {
 		it.Then(t).Should(
-			it.Seq(showAll(input.ExpressionAttributeValues)).Equal(":__db__=S:tenant:acme", ":__page__=S:0"),
-			it.Seq(showAll(input.ExclusiveStartKey)).Equal("db=S:tenant:acme", "page=S:00apgx"),
+			it.Seq(showAll(input.ExpressionAttributeValues)).Equal(":__prefix__=S:tenant:acme", ":__suffix__=S:0"),
+			it.Seq(showAll(input.ExclusiveStartKey)).Equal("prefix=S:tenant:acme", "suffix=S:00apgx"),
 			it.True(input.Limit != nil && *input.Limit == 100),
 			it.True(input.ConsistentRead == nil || !*input.ConsistentRead),
 		)
@@ -229,7 +229,7 @@ func TestRangeOfAnItemOfAnotherDatabase(t *testing.T) {
 	t.Parallel()
 
 	client := answering{stub: newStub(), items: []attributes{
-		foreignItem("00apgx00", attributes{"db": attrS("tenant:globex")}),
+		foreignItem("00apgx00", attributes{"prefix": attrS("tenant:globex")}),
 	}}
 	store, errNew := ddb.New(client, "unwatch", unwatch.Config{})
 	it.Then(t).Must(it.Nil(errNew))
@@ -275,8 +275,8 @@ func TestRangeForAnySplitIntoResultPages(t *testing.T) {
 
 func foreignItem(sortKey string, change attributes, without ...string) attributes {
 	item := attributes{
-		"db":       attrS("tenant:acme"),
-		"page":     attrS(sortKey),
+		"prefix":   attrS("tenant:acme"),
+		"suffix":   attrS(sortKey),
 		"t":        attrN("1798624800"),
 		"4k9x02ma": attrB("secret"),
 	}
@@ -318,7 +318,7 @@ func refusesForeignItem(t *testing.T, item attributes) {
 	it.Then(t).Must(it.True(len(failures) == 1 && stderrors.Is(failures[0], unwatch.ErrMalformedChunk)))
 	for _, err := range failures {
 		it.Then(t).Should(
-			it.String(err.Error()).Contain(textOf(item["page"])),
+			it.String(err.Error()).Contain(textOf(item["suffix"])),
 			it.True(!strings.Contains(err.Error(), "acme")),
 			it.True(!strings.Contains(err.Error(), "secret")),
 		)

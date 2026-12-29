@@ -115,7 +115,7 @@ func TestSegmentIDRefused(t *testing.T) {
 
 	for _, text := range []string{
 		"", "4k9x02", "4k9x02maz", "4K9X02MA", "4k9x02m-",
-		"db", "page", "t", "id",
+		"db", "page", "prefix", "suffix", "t", "id",
 	} {
 		id, err := unwatch.NewSegmentID(text)
 

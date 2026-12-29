@@ -7,9 +7,10 @@
 //
 
 // Package item holds what the stores of Unwatch share about a stored item: the
-// checks of an append, the span of a range and the size of a chunk. A store
-// uses it so that all stores refuse the same arguments and report the same
-// sizes. The functions keep no state and are safe for concurrent use.
+// names of its attributes, the checks of an append, the span of a range and the
+// size of a chunk. A store uses it so that all stores refuse the same arguments
+// and report the same sizes. The functions keep no state and are safe for
+// concurrent use. The package does not depend on the AWS SDK.
 //
 //	if err := item.CheckAppend(ctx, key, id, segment); err != nil {
 //		return 0, err

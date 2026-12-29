@@ -23,8 +23,9 @@ import (
 //
 // The port expects TTL events: a store deletes a chunk some time after its
 // expiry, and the deletion is an event that consolidation of the page starts
-// from. An expired chunk is yielded until it is deleted, and nothing
-// consolidates it yet.
+// from: the consolidator of package github.com/fogfish/unwatch/consolidator
+// folds the deleted chunk into the next archive. An expired chunk is yielded
+// until it is deleted.
 type Store interface {
 	// Append sets the segment under its id in the chunk of the key, sets the
 	// expiry of the chunk to the one in the key, and returns the size of the

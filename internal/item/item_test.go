@@ -193,7 +193,7 @@ func TestBaseOfTheExampleItem(t *testing.T) {
 	t.Parallel()
 
 	it.Then(t).Should(
-		it.Equal(item.Base(acme(), time.Unix(1798624800, 0)), 32),
+		it.Equal(item.Base(acme(), time.Unix(1798624800, 0)), 38),
 	)
 }
 
@@ -229,7 +229,7 @@ func TestSizeOfTheExampleItem(t *testing.T) {
 	it.Then(t).Should(
 		it.Nil(errOne),
 		it.Nil(errTwo),
-		it.Equal(item.Size(acme(), one), 75),
-		it.Equal(item.Size(acme(), two), 118),
+		it.Equal(item.Size(acme(), one), 81),
+		it.Equal(item.Size(acme(), two), 124),
 	)
 }

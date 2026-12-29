@@ -59,7 +59,7 @@ func ExampleStore_Append() {
 
 	fmt.Println(key.SortKey(), size)
 	// Output:
-	// 00apgx00 75
+	// 00apgx00 81
 }
 
 func ExampleStore_Range() {
@@ -109,5 +109,5 @@ func ExampleNew() {
 
 	fmt.Println(size, chunks)
 	// Output:
-	// 75 1
+	// 81 1
 }

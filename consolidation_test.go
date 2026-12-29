@@ -11,75 +11,49 @@ package unwatch_test
 import (
 	"context"
 	stderrors "errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/aws/aws-lambda-go/events"
 	"github.com/fogfish/it/v2"
 	"github.com/fogfish/unwatch"
+	"github.com/fogfish/unwatch/consolidator"
+	"github.com/fogfish/unwatch/internal/storetest"
 )
 
-func pageOf(archive unwatch.Archive, at time.Time) time.Time {
-	span := seconds(archive.Page)
-
-	return time.Unix(at.Unix()/span*span, 0).UTC()
-}
-
-func foldedChunk(schema unwatch.Schema, step time.Duration, start time.Time, chunk unwatch.Chunk) (*unwatch.Rows, error) {
-	rows, err := unwatch.NewRows(step)
-	if err != nil {
-		return nil, err
-	}
-
-	for _, segment := range chunk.Segments() {
-		decoded, err := schema.Decode(segment, start, step)
+// expiredRecords are the records of the stream after TTL deleted the chunks of
+// the page of at.
+func expiredRecords(from unwatch.Store, archive int, db unwatch.Database, at time.Time) ([]events.DynamoDBEventRecord, error) {
+	records := []events.DynamoDBEventRecord{}
+	for chunk, err := range from.Range(context.Background(), db, archive, at, at) {
 		if err != nil {
 			return nil, err
 		}
-		if err := rows.Merge(decoded); err != nil {
-			return nil, err
-		}
+		records = append(records, storetest.Removed(db, chunk, chunk.SortKey()))
 	}
 
-	return rows, nil
+	return records, nil
 }
 
-func consolidateChunk(schema unwatch.Schema, into unwatch.Store, source, target unwatch.Archive, db unwatch.Database, chunk unwatch.Chunk) error {
-	start := time.Unix(chunk.Page()*seconds(source.Page), 0).UTC()
-	rows, errFold := foldedChunk(schema, source.Step, start, chunk)
-	coarse, errCoarsen := rows.Coarsen(target.Step)
-	if err := stderrors.Join(errFold, errCoarsen); err != nil {
-		return err
-	}
-
-	page := pageOf(target, start)
-	segment, err := schema.Encode(coarse, page)
-	if err != nil {
-		return err
-	}
-
-	return appendSegment(into, db, target, page, 0, chunk.SortKey()[1:], segment)
-}
-
-// consolidateInto plays the Consolidator: it folds each chunk of the source
-// page of at into rows of the target archive, and appends them to the page of
-// the target under the id that names the source chunk.
+// consolidateInto gives the Consolidator the deletion of each chunk of the
+// source page of at, which it folds into the target archive, the next one of the
+// default configuration.
 func consolidateInto(from, into unwatch.Store, source, target unwatch.Archive, db unwatch.Database, at time.Time) error {
 	schema, errSchema := readSchema()
-	if errSchema != nil {
-		return errSchema
+	handler, errHandler := consolidator.New(consolidator.Config{}, schema, into)
+	records, errRecords := expiredRecords(from, source.ID, db, at)
+	if err := stderrors.Join(errSchema, errHandler, errRecords); err != nil {
+		return err
 	}
 
-	for chunk, err := range from.Range(context.Background(), db, source.ID, at, at) {
-		if err != nil {
-			return err
-		}
-		if err := consolidateChunk(schema, into, source, target, db, chunk); err != nil {
-			return err
-		}
+	response, err := handler.Handle(context.Background(), events.DynamoDBEvent{Records: records})
+	if failed := response.BatchItemFailures; err == nil && len(failed) > 0 {
+		return fmt.Errorf("%d records from %s are not consolidated into archive %d", len(failed), failed[0].ItemIdentifier, target.ID)
 	}
 
-	return nil
+	return err
 }
 
 func consolidate(t *testing.T, store unwatch.Store, source, target unwatch.Archive, db unwatch.Database, at time.Time) {

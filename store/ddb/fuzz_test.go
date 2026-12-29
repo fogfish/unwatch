@@ -37,9 +37,9 @@ func fuzzed(sortKey, expiry, name string, value []byte, kind uint8) attributes {
 	stamp := [4]uint8{2, 1, 0, 3}[kind%4]
 
 	item := attributes{
-		"db":   attrS("tenant:acme"),
-		"page": attrS(sortKey),
-		"t":    typed(stamp, []byte(expiry)),
+		"prefix": attrS("tenant:acme"),
+		"suffix": attrS(sortKey),
+		"t":      typed(stamp, []byte(expiry)),
 	}
 	item[name] = typed(kind/4, value)
 
@@ -62,7 +62,7 @@ func checkRead(t *testing.T, item attributes, chunk unwatch.Chunk) {
 	it.Then(t).Should(
 		it.Nil(err),
 		it.Equal(chunk.Expiry().Unix(), expiry),
-		it.Equal(chunk.SortKey(), textOf(item["page"])),
+		it.Equal(chunk.SortKey(), textOf(item["suffix"])),
 		it.Equal(count, len(item)-3),
 	)
 }

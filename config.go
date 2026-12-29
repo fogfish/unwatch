@@ -106,6 +106,11 @@ const (
 // the returned Config is zero, which stands for the defaults, so check the
 // error. Resolve only reads the configuration, uses no clock, environment or
 // time zone, and does not panic.
+//
+// NewRecorder, NewReader, the stores, direct.New and iac.New apply Resolve and
+// return its errors. consolidator.New and ParseArchives judge archives by the
+// same rules, without the one on LateLimit, which needs the whole
+// configuration.
 func (config Config) Resolve() (Config, error) {
 	if config.Sink == Queue {
 		return Config{}, errQueueMode.With(ErrNotImplemented)

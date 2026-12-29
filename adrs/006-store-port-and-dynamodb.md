@@ -3,6 +3,8 @@
 **Status**: Accepted
 **Date**: 2026-12-29
 
+[ADR 013](013-cdk-construct-and-consolidator.md) supersedes of the Decision: in item 2 that `unwatch/iac` is a separate module, in item 5 the names `db` and `page`, and in item 6 the size of 75 bytes.
+
 ## Context
 
 Segments are kept behind the port of [ARCHITECTURE.md](../.tars/spec/ARCHITECTURE.md), section 6.5, and in DynamoDB, on `github.com/fogfish/dynamo/v4` (section 6.6). That library is built on the AWS SDK. Principle VII of the constitution forbids a technology SDK, Principle III asks for a decision when a graduation criterion is met, and [ADR 001](001-system-architecture.md) names both criteria that this meets: a technology SDK, and two interchangeable technologies for one concern, a store in DynamoDB and a store in memory.

@@ -121,7 +121,7 @@ func assigned(input *dynamodb.UpdateItemInput) attributes {
 }
 
 func address(item attributes) string {
-	return textOf(item["db"]) + "\x00" + textOf(item["page"])
+	return textOf(item["prefix"]) + "\x00" + textOf(item["suffix"])
 }
 
 func (client *stub) put(item attributes) {
@@ -175,6 +175,9 @@ func (client *stub) UpdateItem(_ context.Context, input *dynamodb.UpdateItemInpu
 	if err := client.record(&logged); err != nil {
 		return nil, err
 	}
+	if textOf(input.Key["prefix"]) == "" || textOf(input.Key["suffix"]) == "" {
+		return nil, errUnsupported
+	}
 
 	item, exists := client.table[address(input.Key)]
 	if !exists {
@@ -187,7 +190,7 @@ func (client *stub) UpdateItem(_ context.Context, input *dynamodb.UpdateItemInpu
 	return &dynamodb.UpdateItemOutput{Attributes: cloneItem(item)}, nil
 }
 
-var keyCondition = regexp.MustCompile(`^db = (\S+) and begins_with\(page, (\S+)\)$`)
+var keyCondition = regexp.MustCompile(`^prefix = (\S+) and begins_with\(suffix, (\S+)\)$`)
 
 func (client *stub) Query(_ context.Context, input *dynamodb.QueryInput, _ ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error) {
 	client.mutex.Lock()
@@ -220,19 +223,19 @@ func (client *stub) matching(input *dynamodb.QueryInput) ([]attributes, error) {
 	prefix := textOf(input.ExpressionAttributeValues[parts[2]])
 
 	start := input.ExclusiveStartKey
-	if start != nil && (textOf(start["db"]) != db || !strings.HasPrefix(textOf(start["page"]), prefix)) {
+	if start != nil && (textOf(start["prefix"]) != db || !strings.HasPrefix(textOf(start["suffix"]), prefix)) {
 		return nil, fmt.Errorf("start key is outside the key condition: %w", errUnsupported)
 	}
 
-	return client.after(db, prefix, textOf(start["page"])), nil
+	return client.after(db, prefix, textOf(start["suffix"])), nil
 }
 
 func (client *stub) after(db, prefix, page string) []attributes {
 	found := []attributes{}
 	for _, key := range slices.Sorted(maps.Keys(client.table)) {
 		item := client.table[key]
-		sortKey := textOf(item["page"])
-		if textOf(item["db"]) == db && strings.HasPrefix(sortKey, prefix) && sortKey > page {
+		sortKey := textOf(item["suffix"])
+		if textOf(item["prefix"]) == db && strings.HasPrefix(sortKey, prefix) && sortKey > page {
 			found = append(found, cloneItem(item))
 		}
 	}
@@ -250,7 +253,7 @@ func (client *stub) resultPage(found []attributes, limit *int32) *dynamodb.Query
 	if size > 0 && len(found) >= size {
 		last := found[size-1]
 		output.Items = found[:size]
-		output.LastEvaluatedKey = attributes{"db": last["db"], "page": last["page"]}
+		output.LastEvaluatedKey = attributes{"prefix": last["prefix"], "suffix": last["suffix"]}
 	}
 	output.Count = int32(len(output.Items))
 

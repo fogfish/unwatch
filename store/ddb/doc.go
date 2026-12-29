@@ -45,9 +45,9 @@
 // no environment and no credentials, starts no goroutine and needs no Close.
 // Retries and timeouts are those of the client that the caller supplies.
 //
-// The table has the hash key db and the sort key page, both text, and its TTL
-// attribute is t. The package neither creates the table nor switches on its TTL.
-// The CDK construct of Unwatch will do both, and it is not implemented yet.
-//
-// Not implemented yet: creation of the DynamoDB table and its TTL.
+// The table has the hash key prefix and the sort key suffix, both text, and its
+// TTL attribute is t. The package neither creates the table nor switches on its
+// TTL; the CDK construct of package github.com/fogfish/unwatch/iac does both. A
+// table with the keys db and page, of an earlier release, cannot be read and is
+// not migrated.
 package ddb

@@ -22,7 +22,7 @@ const version = 1
 // 1, with all cells of rows. Equal rows give equal bytes. The page start is a
 // multiple of the step since the Unix epoch, in any time zone. It is not stored,
 // so Decode needs the same one. Encode does not know where the page ends: split
-// the rows by page first.
+// the rows by page first, with Rows.Between.
 //
 // A segment holds the rows of one page, each relative to the start of the page.
 // It is not the carrier payload, which holds rows of absolute time. The segment

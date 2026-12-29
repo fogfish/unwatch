@@ -22,8 +22,9 @@
 // number is positive and unique within a schema. Declare the numbers as one
 // constant block with iota and add new ones only at its end, so that no number
 // changes or is used again. A stream stays declared, with its type, until the
-// last segment that holds it has expired, also when nothing records it any
-// more, because Schema.Decode refuses a whole segment with a number that the
+// last segment that holds it has expired from every archive, also when nothing
+// records it any more, because consolidation and reads decode segments with the
+// schema, and Schema.Decode refuses a whole segment with a number that the
 // schema does not have. Only then remove the stream from the schema and replace
 // its constant by _.
 //
@@ -99,7 +100,10 @@
 // A segment stores neither the page start nor the step nor the schema, so give
 // Decode the same ones. Decode reads input from anywhere, and its memory and
 // time grow with the length of the input, so limit the length of a segment that
-// you accept.
+// you accept. Encode writes all rows that it is given, so take those of one page
+// first, with Rows.Between:
+//
+//	segment, err := schema.Encode(rows.Between(page, page.Add(time.Hour)), page)
 //
 // Config is the configuration of a deployment. A field that is zero takes its
 // default, so Config{} is the default configuration, and the FlushInterval
@@ -324,15 +328,27 @@
 // Neither this package, a sink nor a store keeps mutable package state. No
 // function of this package panics.
 //
-// Not implemented yet: creation of the DynamoDB table and its TTL, consolidation
-// of pages, a store without TTL events, with the scheduled job that calls the
-// Consolidator, the carrier payload of rows of absolute time, the OpenTelemetry
-// mapping, the queue sink of queue mode, the carrier sink, Drain and Absorb,
-// WrapCarrier and the Carrier type of package
-// github.com/fogfish/unwatch/lambda, flushing after the response through a
-// Lambda extension (every flush is joined before the return), deployment with
-// CDK (the example function is compiled and not deployed), the serialised
-// configuration, read-only archives, a user interface and alerting. Nothing
-// consolidates pages yet, although the Reader reads consolidated segments
-// already.
+// History outlives the finest archive by consolidation. The consolidator of
+// package github.com/fogfish/unwatch/consolidator folds each chunk that TTL
+// deletes into the next archive, and the Reader reads what it writes. The
+// construct of the AWS CDK of package github.com/fogfish/unwatch/iac creates
+// the table with its TTL, deploys the consolidator, connects the two and grants
+// the functions of the application their access to the table. The application
+// declares its schema and Config in a package that both its functions and its
+// CDK app import. The consolidator is a program of the library, so the construct
+// gives it the archives and the schema as the texts that FormatArchives and
+// FormatSchema write, which ParseArchives and ParseSchema read, and the name of
+// the database that it reads from a stored item becomes a Database with
+// NewDatabase.
+//
+// Not implemented yet: a store without TTL events, with the scheduled job that
+// calls the Consolidator, the carrier payload of rows of absolute time, the
+// OpenTelemetry mapping, queue mode with its queue sink, its queue and its
+// aggregator (a Config with the sink Queue is refused with ErrNotImplemented),
+// the carrier sink, Drain and Absorb, WrapCarrier and the Carrier type of
+// package github.com/fogfish/unwatch/lambda, flushing after the response
+// through a Lambda extension (every flush is joined before the return),
+// read-only archives, a user interface, dashboards, alerting and a tool that
+// replays the records of the failure bucket of the consolidator, which keeps
+// them.
 package unwatch

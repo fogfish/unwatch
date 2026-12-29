@@ -81,6 +81,51 @@ func FuzzNewChunk(f *testing.F) {
 	})
 }
 
+func FuzzParseArchives(f *testing.F) {
+	f.Fuzz(func(t *testing.T, text string) {
+		archives, err := unwatch.ParseArchives(text)
+		if err != nil {
+			it.Then(t).Should(
+				it.True(stderrors.Is(err, unwatch.ErrInvalidConfig)),
+				it.Equal(len(archives), 0),
+			)
+			return
+		}
+
+		it.Then(t).Should(it.Equal(unwatch.FormatArchives(archives), text))
+	})
+}
+
+func FuzzParseSchema(f *testing.F) {
+	f.Fuzz(func(t *testing.T, text string) {
+		schema, err := unwatch.ParseSchema(text)
+		if err != nil {
+			it.Then(t).Should(
+				it.True(stderrors.Is(err, unwatch.ErrInvalidSchema)),
+				it.Equal(len(schema.Streams()), 0),
+			)
+			return
+		}
+
+		it.Then(t).Should(it.Equal(unwatch.FormatSchema(schema), text))
+	})
+}
+
+func FuzzNewDatabase(f *testing.F) {
+	f.Fuzz(func(t *testing.T, name string) {
+		db, err := unwatch.NewDatabase(name)
+		if err != nil {
+			it.Then(t).Should(
+				it.True(stderrors.Is(err, unwatch.ErrInvalidKey)),
+				it.Equal(db, unwatch.Database{}),
+			)
+			return
+		}
+
+		it.Then(t).Should(it.Equal(db.String(), name))
+	})
+}
+
 func FuzzSchemaDecode(f *testing.F) {
 	schema, err := gatewaySchema()
 	if err != nil {

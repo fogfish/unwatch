@@ -62,12 +62,12 @@
 //
 // A flush changes neither the result nor the error nor the panic of the
 // handler. The guarantees of each function are with it. The program
-// lambda/example is a complete function in direct mode.
+// lambda/example is a complete function in direct mode, which the CDK app
+// iac/example deploys.
 //
 // Not implemented yet:
 //
 //   - WrapCarrier and the Carrier type.
 //   - Flushing after the response through a Lambda extension: every flush is
 //     joined before the return of the wrapped handler.
-//   - Deployment with CDK: the example function is compiled and not deployed.
 package lambda

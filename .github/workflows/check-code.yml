@@ -46,9 +46,18 @@ jobs:
       - name: go mod tidy
         run: go mod tidy -diff
 
+      # The module of a client, which the tests of iac synthesise as it is.
+      - name: go mod tidy of the client module
+        working-directory: iac/testdata/client
+        run: go mod tidy -diff
+
       # A v0 release may break the API in a new minor version. The title of the
       # pull request announces it with the marker that the release job reads from
       # the merge commit.
+      #
+      # The examples are not the API of the library, so they leave both sides
+      # before the comparison. This is the last step of the job: no other check
+      # sees the tree without them.
       - name: apidiff
         env:
           TITLE: ${{ github.event.pull_request.title }}
@@ -60,6 +69,7 @@ jobs:
           fi
           go install golang.org/x/exp/cmd/apidiff@v0.0.0-20261221221335-b60be12c2001
           git worktree add "$RUNNER_TEMP/release" "$tag"
+          find . "$RUNNER_TEMP/release" -type d -name example -prune -exec rm -rf {} +
           (cd "$RUNNER_TEMP/release" && apidiff -m -w "$RUNNER_TEMP/release.api" github.com/fogfish/unwatch)
           changes="$(apidiff -m -incompatible "$RUNNER_TEMP/release.api" github.com/fogfish/unwatch)"
           if [ -n "$changes" ]; then

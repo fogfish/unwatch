@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	stderrors "errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/fogfish/gold"
@@ -132,6 +133,72 @@ func ExampleDB() {
 	// Output:
 	// true
 	// false
+}
+
+func ExampleNewDatabase() {
+	db, err := unwatch.NewDatabase("tenant:acme")
+
+	fmt.Println(db, err)
+	fmt.Println(db == unwatch.DB(gold.ToIRI[Tenant]("acme")))
+
+	_, err = unwatch.NewDatabase("acme")
+	fmt.Println(stderrors.Is(err, unwatch.ErrInvalidKey))
+	// Output:
+	// tenant:acme <nil>
+	// true
+	// true
+}
+
+func ExampleFormatArchives() {
+	config, err := unwatch.Config{}.Resolve()
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	text := unwatch.FormatArchives(config.Archives)
+	fmt.Println(text)
+
+	archives, err := unwatch.ParseArchives(text)
+	fmt.Println(slices.Equal(archives, config.Archives), err)
+	// Output:
+	// 0:60:3600:172800,1:900:14400:2764800,2:14400:86400:34560000
+	// true <nil>
+}
+
+func ExampleFormatSchema() {
+	schema, err := gatewaySchema()
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	text := unwatch.FormatSchema(schema)
+	fmt.Println(text)
+
+	read, err := unwatch.ParseSchema(text)
+	fmt.Println(len(read.Streams()), err)
+	// Output:
+	// 1c,2c,3h,4g
+	// 4 <nil>
+}
+
+func ExampleRows_Between() {
+	rows, err := unwatch.NewRows(time.Minute)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	page := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
+	rows.Add(requests.Add(1), page.Add(-time.Minute))
+	rows.Add(requests.Add(2), page)
+
+	for cell := range rows.Between(page, page.Add(time.Hour)).Cells() {
+		fmt.Println(cell.Row().Format("15:04"), cell.Sum())
+	}
+	// Output:
+	// 10:00 2
 }
 
 func ExampleRows_Add() {

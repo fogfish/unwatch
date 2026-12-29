@@ -1,7 +1,7 @@
 # unwatch
 Round-Robin Database and Observability for Serverless Applications
 
-`unwatch` is a Go library. Today it declares the metric streams of an application as typed values, identifies each one by a URN, checks them into a schema, makes samples, aggregates them into rows of time, encodes those rows as compact segments and names the database that samples belong to. It also checks the configuration of a deployment, derives the page key under which the data of a timestamp is stored, and keeps segments under such keys in a store: one `Store` interface, with an implementation on DynamoDB and one in memory. Its `Recorder` collects the samples of an environment in memory and writes them to the store about once a minute, and its `Reader` turns what the store holds into series: rates, sums, averages, percentiles and the values of gauges over a range of time. In a Lambda function the middleware of package `unwatch/lambda` flushes the `Recorder`, so that the application does not.
+`unwatch` is a Go library. Today it declares the metric streams of an application as typed values, identifies each one by a URN, checks them into a schema, makes samples, aggregates them into rows of time, encodes those rows as compact segments and names the database that samples belong to. It also checks the configuration of a deployment, derives the page key under which the data of a timestamp is stored, and keeps segments under such keys in a store: one `Store` interface, with an implementation on DynamoDB and one in memory. Its `Recorder` collects the samples of an environment in memory and writes them to the store about once a minute, and its `Reader` turns what the store holds into series: rates, sums, averages, percentiles and the values of gauges over a range of time. In a Lambda function the middleware of package `unwatch/lambda` flushes the `Recorder`, so that the application does not. One construct of the AWS CDK, in package `unwatch/iac`, [deploys](#deployment-with-cdk) the table and the consolidator, which folds expired data into coarser archives, so that history outlives the finest one.
 
 ## Installation
 
@@ -9,7 +9,7 @@ Round-Robin Database and Observability for Serverless Applications
 go get github.com/fogfish/unwatch
 ```
 
-Go 1.27 or later is required, because the declaration of streams uses generic methods.
+Go 1.27 or later is required, because the declaration of streams uses generic methods. Node.js is needed for package `unwatch/iac` only.
 
 ## Tour
 
@@ -213,7 +213,7 @@ func ServeTenants(rec *unwatch.Recorder) {
 }
 ```
 
-A due flush runs beside the handler and is joined before the return. With `EveryInvocation` as `FlushInterval`, each invocation sends its own samples before it returns. No flush runs into the last 100 ms of an invocation, and the result, error and panic of the handler are not changed. The flush at shutdown is a best effort. [`lambda/example`](lambda/example/main.go) is a complete function in direct mode on DynamoDB.
+A due flush runs beside the handler and is joined before the return. With `EveryInvocation` as `FlushInterval`, each invocation sends its own samples before it returns. No flush runs into the last 100 ms of an invocation, and the result, error and panic of the handler are not changed. The flush at shutdown is a best effort. [`lambda/example`](lambda/example/main.go) is a complete function in direct mode on DynamoDB. It takes the name of its table from the variable `TABLE`, and [`iac/example`](iac/example/main.go) deploys it.
 
 ### Read
 
@@ -282,7 +282,7 @@ A point with `Known` false has no value. Within retention, an interval without s
 
 The number of a stream stands for its URN in stored data. It is positive and unique within a schema, which `NewSchema` checks. Declare the numbers as one constant block with `iota`. Because `iota` numbers by position, add a new constant only at the end of the block. A number that changes or is used again mixes the history of two streams, and `NewSchema` cannot detect it.
 
-A stream stays declared, with its type, until the last segment that holds it has expired, also when nothing records it any more, because `Schema.Decode` refuses a whole segment with a number that the schema does not have. Only then remove the stream from the schema and replace its constant by `_`.
+A stream stays declared, with its type, until the last segment that holds it has expired from every archive, also when nothing records it any more, because consolidation and reads decode segments with the schema, and `Schema.Decode` refuses a whole segment with a number that the schema does not have. Only then remove the stream from the schema and replace its constant by `_`.
 
 ### Labels
 
@@ -347,7 +347,7 @@ It prints:
 
 ### Segments
 
-A segment is the compact form of the rows of one page, a span of time that starts at a multiple of the step. `Encode` writes it and `Decode` reads it back. A segment stores neither the page start nor the step nor the schema, so give `Decode` the same ones. `Decode` takes input from anywhere and refuses what `Encode` does not write; its memory and time grow with the length of the input, so limit the length of a segment that you accept. Add this function to the program above, and end `Aggregate` with `return Store(first)` in place of `return nil`:
+A segment is the compact form of the rows of one page, a span of time that starts at a multiple of the step. `Encode` writes it and `Decode` reads it back. `Encode` writes all rows and does not know where the page ends, so take the rows of one page first, with `rows.Between(start, end)`. A segment stores neither the page start nor the step nor the schema, so give `Decode` the same ones. `Decode` takes input from anywhere and refuses what `Encode` does not write; its memory and time grow with the length of the input, so limit the length of a segment that you accept. Add this function to the program above, and end `Aggregate` with `return Store(first)` in place of `return nil`:
 
 ```go
 func Store(rows *unwatch.Rows) error {
@@ -423,7 +423,7 @@ It prints:
 
 ### Storage
 
-A `Store` keeps segments and returns them by database, archive and time. The store of package `store/ddb` keeps them in one DynamoDB table, with the client that you supply, such as the one of `dynamodb.NewFromConfig`. The table has the hash key `db` and the sort key `page`, both text, and its TTL attribute is `t`. The package neither creates the table nor switches on its TTL.
+A `Store` keeps segments and returns them by database, archive and time. The store of package `store/ddb` keeps them in one DynamoDB table, with the client that you supply, such as the one of `dynamodb.NewFromConfig`. The table has the hash key `prefix` and the sort key `suffix`, both text, the naming convention of [`dynamo`](https://github.com/fogfish/dynamo), and its TTL attribute is `t`. The package neither creates the table nor switches on its TTL; the [construct](#deployment-with-cdk) does both. Earlier releases named the keys `db` and `page`. DynamoDB cannot rename the keys of a table, so such a table is not readable by this release and is not migrated.
 
 `Slot.Key` gives the key of a chunk, one of the parts in which a page is stored, and `NewSegmentID` the name of a segment inside the chunk, 7 or 8 characters of `0-9a-z`. `Append` writes the segment under that name, so a repeated call leaves one segment, and returns the size of the stored item. `Range` yields the chunks of the pages between two times, in the order of their sort keys. Add this function to the program above, with the imports `context`, `github.com/aws/aws-sdk-go-v2/service/dynamodb` and `github.com/fogfish/unwatch/store/ddb`, and call it with your client and a segment:
 
@@ -485,24 +485,118 @@ It is not for production: the segments are lost when the process ends and are ne
 
 The API reference is on [pkg.go.dev](https://pkg.go.dev/github.com/fogfish/unwatch).
 
+## Deployment with CDK
+
+Package `unwatch/iac` is one construct of the AWS CDK for Go. It creates the DynamoDB table with its TTL, the consolidator, which folds each chunk that TTL deletes into the next archive, what connects the two, and the bucket that keeps the records that the consolidator gave up. Your functions get one permission each on the table.
+
+Declare the schema and the configuration in a package of their own, not in a `main` package, so that your functions and your CDK app import the same values. The consolidator decodes stored data with them:
+
+```go
+// Package telemetry declares what the service records, for its functions and for
+// its infrastructure.
+package telemetry
+
+import "github.com/fogfish/unwatch"
+
+type (
+	Service  struct{}
+	Requests struct{}
+)
+
+var service unwatch.Domain[Service]
+
+// The number of each stream, unique in the schema. Add new ones at the end only.
+const (
+	numRequests = iota + 1
+)
+
+var Served = service.Counter[Requests](numRequests)
+
+func Schema() (unwatch.Schema, error) {
+	return unwatch.NewSchema(Served)
+}
+
+// Config is the configuration of the deployment. The zero value is the default.
+func Config() unwatch.Config {
+	return unwatch.Config{}
+}
+```
+
+The CDK app calls `iac.New`, then `GrantWrite` for each function that records and `GrantRead` for each function that reads. The construct passes nothing to your functions, so give each the name of the table. Here the module is `example.com/service`, with the functions in `cmd/api` and `cmd/dashboard`, built with [`scud`](https://github.com/fogfish/scud):
+
+```go
+package main
+
+import (
+	"github.com/aws/aws-cdk-go/awscdk/v2"
+	"github.com/aws/aws-cdk-go/awscdk/v2/awslambda"
+	"github.com/aws/jsii-runtime-go"
+	"github.com/fogfish/scud"
+	"github.com/fogfish/unwatch/iac"
+
+	"example.com/service/telemetry"
+)
+
+func main() {
+	defer jsii.Close()
+
+	schema, err := telemetry.Schema()
+	if err != nil {
+		panic(err)
+	}
+
+	app := awscdk.NewApp(nil)
+	stack := awscdk.NewStack(app, jsii.String("service"), nil)
+
+	deployment, err := iac.New(stack, "Unwatch", schema, iac.Props{Config: telemetry.Config()})
+	if err != nil {
+		panic(err)
+	}
+
+	function := func(name string) awslambda.Function {
+		return scud.NewFunctionGo(stack, jsii.String(name), &scud.FunctionGoProps{
+			SourceCodeModule: "example.com/service",
+			SourceCodeLambda: "cmd/" + name,
+			FunctionProps: &awslambda.FunctionProps{
+				// The variable TABLE is a choice of these functions, not of the library.
+				Environment: &map[string]*string{"TABLE": deployment.Table().TableName()},
+			},
+		})
+	}
+	deployment.GrantWrite(function("api"))
+	deployment.GrantRead(function("dashboard"))
+
+	app.Synth(nil)
+}
+```
+
+Then run one `go mod tidy` in your module, which also adds what the consolidator needs: it is built from your module, in the version of the library that your functions use. Put `{"app": "go run ."}` in the `cdk.json` beside the app and run `cdk deploy` there, as in [`iac/example`](iac/example/main.go), which deploys the construct together with [`lambda/example`](lambda/example/main.go). The CDK command line needs Node.js and an AWS account that is bootstrapped for it, and the synthesis also needs the Go toolchain.
+
+- **Stop the synthesis on any error** of `iac.New`.
+- **The table and the bucket are retained** when the stack is deleted. `Props.RemovalPolicy` changes that, and `Props.TableName` names the table.
+- **A record that cannot be consolidated** is retried a limited number of times and then kept in the bucket. `Props.Alarm` adds a CloudWatch alarm on such records, and `Alarm` returns it, so that you can attach your action.
+- **With a single archive** there is nothing to consolidate, so only the table is created.
+- **Deploy the construct again after a change of the schema**, so that the consolidator knows a new stream before its first data expires.
+
 ## Releases
 
 A push to `main` that changes a Go file, `go.mod` or `go.sum` since the last release is tagged and published as a GitHub Release, once build, tests and `govulncheck` pass. The message of the pushed commit selects the version: `[major]` or `[minor]` increments that part, anything else increments the patch. Release notes leave out commits that start with `docs:`, `test:` or `ci:`. Tags are never pushed by hand.
 
 ## Not implemented yet
 
-- creation of the DynamoDB table and its TTL
-- consolidation of pages: nothing consolidates yet, although the `Reader` reads consolidated segments already
 - a store without TTL events, with the scheduled job that calls the Consolidator
-- the queue sink of queue mode: a `Config` with the sink `Queue` is refused with `ErrNotImplemented`
+- queue mode, with its queue sink, its queue and its aggregator: a `Config` with the sink `Queue` is refused with `ErrNotImplemented`, also by `iac.New`
+- a tool that replays records from the failure bucket of the consolidator: the bucket keeps the records
+- use of an existing table, and a migration of a table with the keys `db` and `page`
+- global tables, point-in-time recovery and customer-managed keys
 - the carrier sink
 - `Drain` and `Absorb`
 - `WrapCarrier` and the `Carrier` type of package `lambda`
 - flushing after the response through a Lambda extension: every flush is joined before the return
-- deployment with CDK: the example function is compiled and not deployed
 - the carrier payload of rows of absolute time
 - OpenTelemetry mapping
-- the serialised form of the configuration for the environment variable
 - read-only archives kept after a change of step or page
 - a user interface
+- dashboards
+- constructs for other languages than Go
 - alerting

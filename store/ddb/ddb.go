@@ -17,6 +17,7 @@ import (
 	dynamo "github.com/fogfish/dynamo/v4/service/ddb"
 	"github.com/fogfish/faults"
 	"github.com/fogfish/unwatch"
+	"github.com/fogfish/unwatch/internal/attribute"
 	"github.com/fogfish/unwatch/internal/item"
 )
 
@@ -37,7 +38,7 @@ const (
 // it: the zero Store has no table and no archive, so Append returns
 // unwatch.ErrInvalidConfig and Range yields it for every archive.
 type Store struct {
-	table    *dynamo.Storage[record]
+	table    *dynamo.Storage[attribute.Record]
 	archives []unwatch.Archive
 }
 
@@ -60,9 +61,7 @@ func New(client dynamo.DynamoDB, table string, config unwatch.Config) (*Store, e
 		return nil, err
 	}
 
-	storage, err := dynamo.New[record](table,
-		dynamo.WithHashKey(attributeHash),
-		dynamo.WithSortKey(attributeSort),
+	storage, err := dynamo.New[attribute.Record](table,
 		dynamo.WithDynamoDB(unconditional{client}),
 	)
 	if err != nil {
@@ -90,12 +89,12 @@ func (store *Store) Append(ctx context.Context, key unwatch.PageKey, id unwatch.
 		return 0, errNoNew.With(unwatch.ErrInvalidConfig)
 	}
 
-	stored, err := store.table.Update(ctx, written(key, id, segment))
+	stored, err := store.table.Update(ctx, attribute.Written(key, id, segment))
 	if err != nil {
 		return 0, errAppend.With(causeOf(err))
 	}
 
-	chunk, err := stored.chunk(key.Database())
+	chunk, err := stored.Chunk(key.Database())
 	if err != nil {
 		return 0, err
 	}
@@ -126,8 +125,8 @@ func (store *Store) Range(ctx context.Context, db unwatch.Database, archive int,
 // query requests the result pages of a span, one after another, until the items
 // end, the span ends or the caller stops.
 func (store *Store) query(ctx context.Context, db unwatch.Database, span item.Span, yield func(unwatch.Chunk, error) bool) {
-	prefix := keyOf(db, span.First[:1])
-	cursor := keyval.Cursor[record](keyOf(db, span.First))
+	prefix := attribute.KeyOf(db, span.First[:1])
+	cursor := keyval.Cursor[attribute.Record](attribute.KeyOf(db, span.First))
 
 	for cursor != nil {
 		if err := ctx.Err(); err != nil {
@@ -135,7 +134,7 @@ func (store *Store) query(ctx context.Context, db unwatch.Database, span item.Sp
 			return
 		}
 
-		records, next, err := store.table.MatchKey(ctx, prefix, cursor, keyval.Limit[record](resultLimit))
+		records, next, err := store.table.MatchKey(ctx, prefix, cursor, keyval.Limit[attribute.Record](resultLimit))
 		if err != nil {
 			yield(unwatch.Chunk{}, errRange.With(err))
 			return
@@ -152,13 +151,13 @@ func (store *Store) query(ctx context.Context, db unwatch.Database, span item.Sp
 // emit yields the chunks of one result page. It returns false when no further
 // request is needed: an item is after the last page or does not decode, or the
 // caller stops.
-func emit(db unwatch.Database, last string, records []record, yield func(unwatch.Chunk, error) bool) bool {
+func emit(db unwatch.Database, last string, records []attribute.Record, yield func(unwatch.Chunk, error) bool) bool {
 	for _, rec := range records {
 		if sortKey := rec.SortKey(); len(sortKey) >= len(last) && sortKey[:len(last)] > last {
 			return false
 		}
 
-		chunk, err := rec.chunk(db)
+		chunk, err := rec.Chunk(db)
 		if err != nil {
 			yield(unwatch.Chunk{}, err)
 			return false

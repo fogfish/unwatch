@@ -178,7 +178,7 @@ func keepsTheExampleItem(t *testing.T, store unwatch.Store) {
 	first := appendTo(t, store, exampleKey(t), "4k9x02ma", []byte(a))
 	second := appendTo(t, store, exampleKey(t), "b71qzz0e", []byte(b))
 
-	it.Then(t).Should(it.Equal(first, 75), it.Equal(second, 118))
+	it.Then(t).Should(it.Equal(first, 81), it.Equal(second, 124))
 	holds(t, store, exampleTime(), exampleTime(),
 		stored("00apgx00", exampleExpiry, "4k9x02ma="+a, "b71qzz0e="+b),
 	)
@@ -192,7 +192,7 @@ func keepsOneSegment(t *testing.T, store unwatch.Store) {
 	first := appendTo(t, store, exampleKey(t), "4k9x02ma", []byte(segment))
 	second := appendTo(t, store, exampleKey(t), "4k9x02ma", []byte(segment))
 
-	it.Then(t).Should(it.Equal(first, 75), it.Equal(second, 75))
+	it.Then(t).Should(it.Equal(first, 81), it.Equal(second, 81))
 	holds(t, store, exampleTime(), exampleTime(),
 		stored("00apgx00", exampleExpiry, "4k9x02ma="+segment),
 	)

@@ -88,7 +88,7 @@ func TestSinkMovesToTheNextChunkBeforeOneKilobyte(t *testing.T) {
 
 	it.Then(t).Should(
 		it.Seq(chunksOf(f.store.Updates())).Equal(append(nineAndThenOne(), "01", "01")...),
-		it.Seq(sizesOf(t, f.memory, acme())).Equal(1004, 356),
+		it.Seq(sizesOf(t, f.memory, acme())).Equal(1010, 362),
 	)
 }
 
@@ -151,8 +151,8 @@ func TestSinkFillsAChunkUpToExactlyOneKilobyte(t *testing.T) {
 
 	fits, moves := fixedSink(t), fixedSink(t)
 
-	sendSizes(t, fits, acme(), startedAt, 100, 876)
-	sendSizes(t, moves, acme(), startedAt, 100, 877)
+	sendSizes(t, fits, acme(), startedAt, 100, 870)
+	sendSizes(t, moves, acme(), startedAt, 100, 871)
 
 	it.Then(t).Should(
 		it.Seq(chunksOf(fits.store.Updates())).Equal("00", "00"),

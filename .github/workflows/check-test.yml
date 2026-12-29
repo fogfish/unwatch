@@ -29,6 +29,11 @@ jobs:
         with:
           go-version: ${{ matrix.go }}
 
+      # The tests of iac synthesise CDK apps, which needs Node.js.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24.x"
+
       - name: go build
         run: go build ./...
 
