@@ -4,8 +4,8 @@ type: bug
 priority:
 found_in:
 fixes:
-sprint: null
-rank: null
+sprint: S001
+rank: 210
 created: 2026-12-30
 ---
 
