@@ -17,6 +17,8 @@ Identity is built with `gold` so that a wrong name is a compile error ([ADR 002]
 
 This replaces the builder step `Labels` of decision 2 of ADR 002. `Unit` and `Heartbeat` stay builder steps.
 
+6. **The change is released as a new minor version**, `v0.1.0`. Principle XIV allows a `v0` version to break the API between minor versions when the break is announced. The title of the pull request announces it with `[minor]`, which the release job reads from the merge commit. The `apidiff` step of `check-code` accepts a break of a `v0` release only with that marker.
+
 ## Alternatives
 
 - **A typed label value**, `stock.With(Shirt)`: a label can exist without being declared on the stream, and it still falls into `other`.
@@ -25,7 +27,7 @@ This replaces the builder step `Labels` of decision 2 of ADR 002. `Unit` and `He
 
 ## Consequences
 
-- The functions `Counter`, `Gauge` and `Histogram`, the methods `Labels` and `With`, and the argument of `URN` are removed, which breaks the API. The three names now belong to the types of one label, which were `CounterSelection`, `GaugeSelection` and `HistogramSelection`. No version has been released.
+- The functions `Counter`, `Gauge` and `Histogram`, the methods `Labels` and `With`, and the argument of `URN` are removed, which breaks the API. The three names now belong to the types of one label, which were `CounterSelection`, `GaugeSelection` and `HistogramSelection`. Users of `v0.0.8` and earlier must change their declarations.
 - The segment format and the URNs do not change. The fields must have the order in which the labels were declared before.
 - The struct is read by reflection once for each declaration step, and never when a sample is made. The compiler does not check the types of its fields, so `NewSchema` does.
 - `By` is an exported field, so an application can assign to it. The documentation forbids it.
