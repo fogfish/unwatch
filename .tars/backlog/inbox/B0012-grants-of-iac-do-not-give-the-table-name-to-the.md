@@ -23,7 +23,7 @@ created: 2026-12-30
 * **Open decision, for the maintainer**: Principle X says that the library "MUST NOT read environment variables", and the request needs that. The maintainer has not yet approved an exception. If this item does not record an answer when the run starts, ask in QUESTIONS.md before any code is written, and do not edit the constitution.
   * **A (recommended)**: an exception for `ddb.FromEnvironment` only, recorded in a new ADR 014. The application asks for the read by calling that function, as it asks for that of `Start` in ADR 009, item 6. `New` still reads nothing.
   * B: no exception. The library exports only the constant, and the function calls `ddb.New(client, os.Getenv(ddb.TableVariable), config)`. The name is then shared and checked by the compiler, but the function is not configured by itself.
-* **Scope**, with answer A:
+* **Scope**: with answer A,
   1. **`store/ddb`** gets two exports and nothing more. `New` does not change; it stays the way to name a table explicitly, for tests and for a function that uses several tables.
 
      ```go
@@ -58,7 +58,7 @@ created: 2026-12-30
   * [config.source]: the grants give the functions of a client the name of the table, and only that; `ddb.FromEnvironment` reads it.
   * [arch.glossary]: `ddb.TableVariable` and `ddb.FromEnvironment`, and what the two grants now do.
   * In `specs/009-cdk-construct-and-consolidator`: FR-017, the grants in `contracts/api.md`, and the grants and the example app in `contracts/infrastructure.md`.
-* **Done when**, with answer A:
+* **Done when**: with answer A,
   * a function without `Environment` has `CONFIG_UNWATCH_DDB` in the template after `GrantWrite`, and after `GrantRead`, with a `Ref` to the table;
   * the other variables of a function that has its own `Environment` stay;
   * both grants on one function give the two permissions and one variable, and no annotation;
