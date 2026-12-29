@@ -166,7 +166,7 @@ pace:
     speckit-implement: 0.9
   cache_ttl: 5m             # a shared session idle less than this is warm: it passes the ceiling
   on_warning: true          # a limit warning without a figure counts as over the ceiling
-  tokens_per_hour: 2000000  # rolling budget of input+output+cache-write tokens; 0: off
+  tokens_per_hour: 5000000  # rolling budget of input+output+cache-write tokens; 0: off
 
 # the profile `tars config` set this repository up with; no other command reads it
 profile: go
