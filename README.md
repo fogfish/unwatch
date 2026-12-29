@@ -213,7 +213,7 @@ func ServeTenants(rec *unwatch.Recorder) {
 }
 ```
 
-A due flush runs beside the handler and is joined before the return. With `EveryInvocation` as `FlushInterval`, each invocation sends its own samples before it returns. No flush runs into the last 100 ms of an invocation, and the result, error and panic of the handler are not changed. The flush at shutdown is a best effort. [`lambda/example`](lambda/example/main.go) is a complete function in direct mode on DynamoDB. It takes the name of its table from the variable `TABLE`, and [`iac/example`](iac/example/main.go) deploys it.
+A due flush runs beside the handler and is joined before the return. With `EveryInvocation` as `FlushInterval`, each invocation sends its own samples before it returns. No flush runs into the last 100 ms of an invocation, and the result, error and panic of the handler are not changed. The flush at shutdown is a best effort. [`lambda/example`](lambda/example/main.go) is a complete function in direct mode on DynamoDB. [`iac/example`](iac/example/main.go) deploys it, and its grant gives the function the name of the table, which `ddb.FromEnvironment` reads.
 
 ### Read
 
@@ -423,7 +423,7 @@ It prints:
 
 ### Storage
 
-A `Store` keeps segments and returns them by database, archive and time. The store of package `store/ddb` keeps them in one DynamoDB table, with the client that you supply, such as the one of `dynamodb.NewFromConfig`. The table has the hash key `prefix` and the sort key `suffix`, both text, the naming convention of [`dynamo`](https://github.com/fogfish/dynamo), and its TTL attribute is `t`. The package neither creates the table nor switches on its TTL; the [construct](#deployment-with-cdk) does both. Earlier releases named the keys `db` and `page`. DynamoDB cannot rename the keys of a table, so such a table is not readable by this release and is not migrated.
+A `Store` keeps segments and returns them by database, archive and time. The store of package `store/ddb` keeps them in one DynamoDB table, with the client that you supply, such as the one of `dynamodb.NewFromConfig`. The table has the hash key `prefix` and the sort key `suffix`, both text, the naming convention of [`dynamo`](https://github.com/fogfish/dynamo), and its TTL attribute is `t`. The package neither creates the table nor switches on its TTL; the [construct](#deployment-with-cdk) does both. `ddb.New` takes the name of the table as an argument, and `ddb.FromEnvironment` takes it from the variable that the grants of the construct set. Earlier releases named the keys `db` and `page`. DynamoDB cannot rename the keys of a table, so such a table is not readable by this release and is not migrated.
 
 `Slot.Key` gives the key of a chunk, one of the parts in which a page is stored, and `NewSegmentID` the name of a segment inside the chunk, 7 or 8 characters of `0-9a-z`. `Append` writes the segment under that name, so a repeated call leaves one segment, and returns the size of the stored item. `Range` yields the chunks of the pages between two times, in the order of their sort keys. Add this function to the program above, with the imports `context`, `github.com/aws/aws-sdk-go-v2/service/dynamodb` and `github.com/fogfish/unwatch/store/ddb`, and call it with your client and a segment:
 
@@ -487,7 +487,7 @@ The API reference is on [pkg.go.dev](https://pkg.go.dev/github.com/fogfish/unwat
 
 ## Deployment with CDK
 
-Package `unwatch/iac` is one construct of the AWS CDK for Go. It creates the DynamoDB table with its TTL, the consolidator, which folds each chunk that TTL deletes into the next archive, what connects the two, and the bucket that keeps the records that the consolidator gave up. Your functions get one permission each on the table.
+Package `unwatch/iac` is one construct of the AWS CDK for Go. It creates the DynamoDB table with its TTL, the consolidator, which folds each chunk that TTL deletes into the next archive, what connects the two, and the bucket that keeps the records that the consolidator gave up. Your functions get one permission each on the table, and its name.
 
 Declare the schema and the configuration in a package of their own, not in a `main` package, so that your functions and your CDK app import the same values. The consolidator decodes stored data with them:
 
@@ -522,7 +522,7 @@ func Config() unwatch.Config {
 }
 ```
 
-The CDK app calls `iac.New`, then `GrantWrite` for each function that records and `GrantRead` for each function that reads. The construct passes nothing to your functions, so give each the name of the table. Here the module is `example.com/service`, with the functions in `cmd/api` and `cmd/dashboard`, built with [`scud`](https://github.com/fogfish/scud):
+The CDK app calls `iac.New`, then `GrantWrite` for each function that records and `GrantRead` for each function that reads. A grant also sets the variable `CONFIG_UNWATCH_DDB` of the function to the name of the table, so you write that name nowhere. Here the module is `example.com/service`, with the functions in `cmd/api` and `cmd/dashboard`, built with [`scud`](https://github.com/fogfish/scud):
 
 ```go
 package main
@@ -557,10 +557,6 @@ func main() {
 		return scud.NewFunctionGo(stack, jsii.String(name), &scud.FunctionGoProps{
 			SourceCodeModule: "example.com/service",
 			SourceCodeLambda: "cmd/" + name,
-			FunctionProps: &awslambda.FunctionProps{
-				// The variable TABLE is a choice of these functions, not of the library.
-				Environment: &map[string]*string{"TABLE": deployment.Table().TableName()},
-			},
 		})
 	}
 	deployment.GrantWrite(function("api"))
@@ -569,6 +565,22 @@ func main() {
 	app.Synth(nil)
 }
 ```
+
+Each function makes its store with `ddb.FromEnvironment`, in the place of `ddb.New`:
+
+```go
+store, err := ddb.FromEnvironment(dynamodb.NewFromConfig(cfg), telemetry.Config())
+```
+
+It returns `ErrInvalidConfig` when the variable is missing or empty. What a grant can do depends on what it is given:
+
+| Grantee | Permission | Name of the table |
+| --- | --- | --- |
+| a function that takes variables, such as `awslambda.Function` | yes | set in `CONFIG_UNWATCH_DDB`; the other variables stay, and a value that you gave to this one is replaced |
+| an alias, a version or an imported function | yes | not set, and the synthesis warns of it: give the variable to the function yourself |
+| anything else, such as a role | yes | not set: pass it to what runs with the role, or call `ddb.New` with it |
+
+A function serves one construct through its grants. A grant of a second one is an error of the synthesis, which gives no permission and changes no variable; such a function takes the name of the other table from you and opens it with `ddb.New`.
 
 Then run one `go mod tidy` in your module, which also adds what the consolidator needs: it is built from your module, in the version of the library that your functions use. Put `{"app": "go run ."}` in the `cdk.json` beside the app and run `cdk deploy` there, as in [`iac/example`](iac/example/main.go), which deploys the construct together with [`lambda/example`](lambda/example/main.go). The CDK command line needs Node.js and an AWS account that is bootstrapped for it, and the synthesis also needs the Go toolchain.
 
@@ -588,6 +600,9 @@ A push to `main` that changes a Go file, `go.mod` or `go.sum` since the last rel
 - queue mode, with its queue sink, its queue and its aggregator: a `Config` with the sink `Queue` is refused with `ErrNotImplemented`, also by `iac.New`
 - a tool that replays records from the failure bucket of the consolidator: the bucket keeps the records
 - use of an existing table, and a migration of a table with the keys `db` and `page`
+- the archives and the schema in the environment of your functions: they share the Go values
+- one helper that makes the AWS client, the store, the sink and the `Recorder` together
+- several deployments for one function through the grants: a grant of a second construct is an error of the synthesis
 - global tables, point-in-time recovery and customer-managed keys
 - the carrier sink
 - `Drain` and `Absorb`

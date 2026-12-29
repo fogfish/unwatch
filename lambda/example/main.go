@@ -8,14 +8,13 @@
 
 // The program example is a complete Lambda function in direct mode. It counts
 // the requests of each tenant and of the whole fleet, records how long they
-// take, and the middleware of unwatch/lambda writes the samples to the DynamoDB
-// table that the variable TABLE names. The app of
-// github.com/fogfish/unwatch/iac/example deploys it.
+// take, and the middleware of unwatch/lambda writes the samples to a DynamoDB
+// table. The app of github.com/fogfish/unwatch/iac/example deploys it, and its
+// grant gives the function the name of the table.
 package main
 
 import (
 	"context"
-	"os"
 	"time"
 
 	"github.com/aws/aws-lambda-go/lambda"
@@ -74,7 +73,7 @@ func recorder(client *dynamodb.Client) (*unwatch.Recorder, error) {
 		return nil, err
 	}
 
-	store, err := ddb.New(client, os.Getenv("TABLE"), settings)
+	store, err := ddb.FromEnvironment(client, settings)
 	if err != nil {
 		return nil, err
 	}

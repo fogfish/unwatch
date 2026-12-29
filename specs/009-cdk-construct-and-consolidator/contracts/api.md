@@ -82,12 +82,28 @@ func (*Infrastructure) GrantRead(grantee awsiam.IGrantable)
 - **`Props.RemovalPolicy`** is one that both a table and a bucket can have: none (zero), `DESTROY`, `RETAIN` or `RETAIN_ON_UPDATE_OR_DELETE`. `SNAPSHOT`, and any other value, is refused. The error names `RemovalPolicy`.
 - **`Alarm`** returns nil unless `Props.Alarm` is set and the configuration has at least two archives. The interface is nil too, not a nil pointer inside it.
 - **Grants** give one action each: `dynamodb:UpdateItem` and `dynamodb:Query`, on the table only. A nil grantee, or a failure of CDK, is an error annotation on the construct, which stops the CDK command line.
+- **Grants also pass the table name** (BUG-001): they set `ddb.TableVariable` on a grantee that has `AddEnvironment`, and replace a value that the client gave it. Another `awslambda.IFunction` gets the permission and a warning annotation that names the variable. Any other grantee, such as a role, gets the permission only, and the client passes the name. A function that a grant of another `Infrastructure` has configured gets neither, and the construct an error annotation. [infrastructure.md](infrastructure.md#grants) has the table.
 - **Concurrency**: not safe for concurrent use, like every CDK construct.
 - **Synthesis** needs Node.js and the Go toolchain, and builds the consolidator in the working directory, which must be in the module of the client.
 
 ## Changes of `github.com/fogfish/unwatch/store/ddb`
 
 No signature changes. The key attributes are `prefix` and `suffix`, and `Append` returns 6 bytes more for the same item.
+
+Two exports are added (BUG-001):
+
+```go
+// TableVariable is the environment variable that holds the name of the table.
+// The grants of package iac set it.
+const TableVariable = "CONFIG_UNWATCH_DDB"
+
+// FromEnvironment is New for the table that TableVariable names.
+func FromEnvironment(client dynamo.DynamoDB, config unwatch.Config) (*Store, error)
+```
+
+- **Errors of `FromEnvironment`**: `unwatch.ErrInvalidConfig` when the variable is missing or empty, with a message that names the variable, `GrantWrite` and `GrantRead`; otherwise those of `New`.
+- It reads this one variable, once, in the call, and nothing else of the environment. `New` reads none, and refuses an empty table name also when the variable is set.
+- **Panics**: none. It is safe for concurrent use.
 
 ## Not in this release
 

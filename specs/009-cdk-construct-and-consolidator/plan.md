@@ -4,6 +4,8 @@
 
 **Input**: Feature specification from `/specs/009-cdk-construct-and-consolidator/spec.md`
 
+**Bugfix**: 2026-12-30 — [BUG-001](bugs/BUG-001.md) Updated from bugfix patch: the grants also pass the name of the table, and `ddb.FromEnvironment` reads it. See "Bugfix BUG-001" under the design decisions
+
 ## Summary
 
 Add `unwatch/consolidator`, the handler that folds each chunk that TTL deleted into the next archive, and `unwatch/iac`, a CDK construct that creates the table, deploys the handler and connects them. The root package gains what the two need: a text form of archives and schema, `NewDatabase` and `Rows.Between`. The keys of the table become `prefix` and `suffix`. One automated test, from a wrapped handler over consolidation to the `Reader`, closes Phase 1.
@@ -26,7 +28,7 @@ Add `unwatch/consolidator`, the handler that folds each chunk that TTL deleted i
 
 **Constraints**: settings within 4 KB; no log or error with a database name or content; no CDK or scud in a function; no AWS access in tests
 
-**Scale/Scope**: batches of up to 100 chunks; 6 new exports in the root package, 4 identifiers in `consolidator`, 7 in `iac`
+**Scale/Scope**: batches of up to 100 chunks; 6 new exports in the root package, 4 identifiers in `consolidator`, 7 in `iac`; 2 in `store/ddb` (BUG-001)
 
 ## Constitution Check
 
@@ -43,9 +45,9 @@ Binding ADRs: [001](../../adrs/001-system-architecture.md), [003](../../adrs/003
 | V. Simplicity | Pass | The exports are those that the issue and the answer to Q1 name; numbers of the mapping are not configurable |
 | VI. TDD | Pass | Tests first. Fuzz tests for the event, for both text forms and for `NewDatabase`, each with a seed corpus under `testdata/fuzz/`. No hot path is added |
 | VII. Dependencies | Deviation, by ADR | CDK and scud, decided by the maintainer; `aws-lambda-go` and the SDK types in `consolidator` |
-| VIII. Acceptance tests | Pass | One black-box test for each of the 28 scenarios |
+| VIII. Acceptance tests | Pass | One black-box test for each of the 28 scenarios, and for each of 3.4 to 3.7 (BUG-001) |
 | IX. Public API | Deviation, by ADR | `New` validates the whole of `Props`, returns errors and turns panics into them. `GrantWrite` and `GrantRead` report through annotations, because the issue fixes their signatures |
-| X. Citizenship | Pass | Only the program reads the environment, and the logger is supplied. `New` starts the build that scud does, which is its purpose |
+| X. Citizenship | ~~Pass~~ Deviation, by ADR (BUG-001) | ~~Only the program reads the environment~~ Only the program and `ddb.FromEnvironment` read the environment, the latter by the exception that the maintainer approved and ADR 014 records, and the logger is supplied. `New` starts the build that scud does, which is its purpose |
 | XI. Concurrency | Pass | No goroutine; a batch is handled in order, within the deadline of the invocation |
 | XII. Errors, docs | Pass, with work | Existing error constants only; GoDoc, `doc.go`, README |
 | XIII. Modules | Pass, by ADR | One module. The `replace` is in a test fixture, which is never released |
@@ -77,12 +79,23 @@ The reasons and alternatives are in [research.md](research.md), and the exact ru
 11. **The mapping**: batches of 100, 10 retries, a record age of 12 h, splitting on (R11).
 12. **The alarm is a sum of two metrics of the mapping** (R9).
 
+### Bugfix BUG-001: the grants pass the name of the table
+
+The facts about CDK v2.280.0 come from the prototype that issue B0012 describes.
+
+13. **`store/ddb` owns the name of the variable**, as the constant `TableVariable`, and `iac` imports it. `iac` reaches `store/ddb` through `internal/launch` already, so no dependency is added. `store/ddb` imports neither `iac` nor `internal/launch`.
+14. **`ddb.FromEnvironment` judges the variable first, then calls `New`.** A missing and an empty variable are the same error. `New` does not change.
+15. **A grant recognises its grantee by type assertion**: first an unexported interface with only `AddEnvironment(*string, *string, *awslambda.EnvironmentOptions) awslambda.Function`, which `awslambda.Function` has and a version, an alias, an imported function and a role have not; then `awslambda.IFunction`, for the warning; anything else gets the permission alone.
+16. **A mark on the node of the function names its deployment**: `Node().AddMetadata` with the key `unwatch:table` and the `Addr()` of the node of the construct, read back with `Node().Metadata()`. CDK replaces a variable silently, so it does not find two deployments itself. The mark is judged before anything is changed, so a refused grant leaves neither permission nor variable. It is set once, and needs no mutable package-level state (Principle X).
+17. **The mark is on functions that take the variable only.** An alias or an imported function is never configured by a grant, so grants of two constructs on it give two permissions and two warnings.
+18. **The name of the table is the token of `Table().TableName()`**, which becomes a `Ref` in the template. A panic of CDK in any of these steps becomes an error annotation, as before (decision 9).
+
 ### Assumptions made in this step
 
 - ADR 013 is written as Accepted, because it records decisions that the maintainer made in the issue and in the answer to Q1.
 - [arch.nfr] is amended too, although the issue does not list it: Principle I requires the guarantees of new packages there, and earlier features did the same.
 - The stream of the table is on also with a single archive. It costs nothing without a reader, and the table keeps one shape.
-- `lambda/example` moves its schema and configuration into `lambda/example/telemetry`, and takes the table name from the variable `TABLE`.
+- `lambda/example` moves its schema and configuration into `lambda/example/telemetry`, and takes the table name ~~from the variable `TABLE`~~ with `ddb.FromEnvironment` (BUG-001).
 - The recorded event is written after the documentation (R16), since no AWS account is available.
 - Node.js is pinned as `24.x`, in the way that the workflows pin Go.
 - The source of scud and CDK could not be read again in this session, so R3, R4, R10 and R15 list what the implementation verifies first.
@@ -108,6 +121,13 @@ Written with `tars spec amend … --issue F0009`, after ADR 013 and before the c
 | [arch.failure] | bounded retries, bucket, optional alarm |
 | [arch.glossary] | consolidator, infrastructure, failure bucket, settings, and `NewDatabase`, `FormatArchives`, `ParseArchives`, `FormatSchema`, `ParseSchema`, `Rows.Between`, `consolidator.*`, `iac.*` |
 | [arch.nfr] | records of a stream as untrusted input; bounds and concurrency of the consolidator |
+
+For BUG-001, written with `--issue B0012` in the patch step, into [the amendments of B0012](../012-grants-of-iac-do-not-give-the-table-name-to-the/amend.md):
+
+| Block | Change |
+| --- | --- |
+| [config.source] | the grants give the functions of a client the name of the table, and only that; `ddb.FromEnvironment` reads it |
+| [arch.glossary] | table variable, grant; `ddb.TableVariable`, `ddb.FromEnvironment` |
 
 ## Project Structure
 
@@ -179,6 +199,18 @@ README.md, go.mod, go.sum, .gitignore   # cdk.out is ignored
 adrs/013-cdk-construct-and-consolidator.md, adrs/006-store-port-and-dynamodb.md   # 006: what 013 supersedes
 ```
 
+Files of BUG-001:
+
+```text
+adrs/014-table-name-of-the-functions.md   # new: the exception to Principle X, the grants
+store/ddb/environment.go                  # new: TableVariable, FromEnvironment
+store/ddb/environment_test.go             # new; the example goes into example_test.go
+store/ddb/doc.go
+iac/grant.go, iac/grant_test.go, iac/doc.go
+iac/example/main.go, iac/example/main_test.go, lambda/example/main.go
+README.md
+```
+
 **Structure Decision**: two public sub-packages in the places that [arch.packages] gives them, `iac` now in the root module. A directory `testdata` with its own `go.mod` is outside the module of the library. Acceptance tests are in external test packages. Every new source file starts with the license header.
 
 ## Order of work
@@ -193,6 +225,7 @@ adrs/013-cdk-construct-and-consolidator.md, adrs/006-store-port-and-dynamodb.md 
 8. The construct: table and grants, then function, mapping and bucket, then errors and alarm (stories 2 to 4).
 9. The client module, the dependency test and the example app (story 5).
 10. Workflows, README, GoDoc, the lists of what is not implemented, `task check` and the compliance checklist.
+11. BUG-001: the failing tests of the grants and of the example, ADR 014, the stub and the tests of `ddb.FromEnvironment`, then the code, the example app, and the documentation.
 
 ## Complexity Tracking
 
@@ -202,3 +235,5 @@ adrs/013-cdk-construct-and-consolidator.md, adrs/006-store-port-and-dynamodb.md 
 | Principle VII: `aws-lambda-go` and the types of the AWS SDK in `consolidator` and `internal/launch` | The handler receives the events of Lambda, and the rules for an item are written on the types of the SDK. ADR 013 extends the exceptions of ADR 006 and ADR 009 | A second set of rules for the types of the events could differ from the store |
 | Principle IX: `GrantWrite` and `GrantRead` have no error result | The issue fixes their signatures, which are those of CDK itself. A failure becomes an annotation that stops the deployment | A panic would cross the public API, and silence would deploy a function without access |
 | Principle XIII: a `replace` in `iac/testdata/client/go.mod` | The fixture must use the library of the working tree. It is not released | A published version cannot test the change that is being made |
+| Principle X: `ddb.FromEnvironment` reads one environment variable (BUG-001) | The maintainer approved it on 2026-12-30, for this function only, and ADR 014 records it. The application asks for the read by calling the function, as it does with `Start` ([ADR 009](../../adrs/009-lambda-middleware.md#decision), item 6) | Without it every client reads the variable itself, and the name of the variable is again an agreement that the compiler does not check |
+| Principle IX: a grant that cannot pass the name, or that would replace the table of another construct, reports by annotation (BUG-001) | The signatures of the grants stay, as in [ADR 013](../../adrs/013-cdk-construct-and-consolidator.md#decision), item 6 | A separate `GrantWriteTo` leaves `GrantWrite` on a function compiling, and so the bug |

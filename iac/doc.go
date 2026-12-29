@@ -16,6 +16,18 @@
 //	}
 //	deployment.GrantWrite(function)
 //
+// Infrastructure.GrantWrite and Infrastructure.GrantRead also give a function the
+// name of the table, in the variable ddb.TableVariable of package
+// github.com/fogfish/unwatch/store/ddb, and the function makes its store with
+// ddb.FromEnvironment:
+//
+//	store, err := ddb.FromEnvironment(dynamodb.NewFromConfig(cfg), config)
+//
+// The variable is set on a grantee that takes variables, such as
+// awslambda.Function. An alias, a version and an imported function get a warning
+// that names it, and a role gets the permission only, so the client passes the
+// name. A function serves one Infrastructure through its grants.
+//
 // Synthesis needs Node.js and the Go toolchain, and builds the consolidator in
 // the working directory, which must be in the module of the client.
 //
@@ -46,4 +58,11 @@
 // no dashboard: dashboards are not implemented.
 //
 // The construct is for Go. Constructs for other languages are not implemented.
+//
+// The grants give a function the name of the table and nothing else. The
+// archives and the schema in the environment of the functions of the client are
+// not implemented, since they share the Go values, and neither is one helper that
+// makes the AWS client, the store, the sink and the Recorder together. Several
+// deployments for one function through the grants are not implemented: the grant
+// of a second Infrastructure is an error annotation.
 package iac

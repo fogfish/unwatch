@@ -20,7 +20,7 @@ It checks the format, vets, builds every package and runs all tests with the rac
 | --- | --- | --- |
 | 1. History outlives the finest archive | `consolidator/consolidate_test.go`, `consolidation_test.go` | 24 bytes in `102od800` under `0apgx00`; a repeat changes nothing; series are equal before, between and after; two target pages; own archive ids; other records write nothing |
 | 2. One construct | `iac/iac_test.go`, `iac/grant_test.go`, `iac/refused_test.go` | the template of [contracts/infrastructure.md](contracts/infrastructure.md); errors before anything is created |
-| 3. The table created is the table used | `iac/table_test.go`, `store/ddb/conform_test.go`, `internal/storetest` | keys and TTL attribute of the template equal those in the requests; 81 and 124 bytes |
+| 3. The table created is the table used | `iac/table_test.go`, `iac/grant_test.go`, `store/ddb/conform_test.go`, `store/ddb/environment_test.go`, `internal/storetest` | keys and TTL attribute of the template equal those in the requests; 81 and 124 bytes; a granted function has `CONFIG_UNWATCH_DDB`, and `ddb.FromEnvironment` uses the table that it names |
 | 4. Contained failures | `consolidator/failure_test.go`, `iac/alarm_test.go` | only the failed sequence numbers are reported; logs without database and content; alarm only when asked for |
 | 5. Fits into the client's module | `iac/client_test.go`, `iac/iac_test.go`, `iac/dependency_test.go`, `iac/example/main_test.go` | the fixture `iac/testdata/client` synthesises unchanged; two constructs give two function names; neither CDK nor scud in the packages of functions |
 | 6. Phase 1 exit demo | `consolidator/history_test.go` | exact rate, p99 within 5 %, and the same series after consolidation |

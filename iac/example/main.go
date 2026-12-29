@@ -36,19 +36,16 @@ func main() {
 		panic(err)
 	}
 
-	deployment.GrantWrite(newService(stack, deployment.Table().TableName()))
+	deployment.GrantWrite(newService(stack))
 
 	app.Synth(nil)
 }
 
-// newService is the function of the client. The variable TABLE, which tells it
-// the name of the table, is a choice of this function and not of the library.
-func newService(stack awscdk.Stack, table *string) awslambda.Function {
+// newService is the function of the client. It declares no name of the table:
+// the grant of the construct gives it.
+func newService(stack awscdk.Stack) awslambda.Function {
 	return scud.NewFunctionGo(stack, jsii.String("Service"), &scud.FunctionGoProps{
 		SourceCodeModule: "github.com/fogfish/unwatch",
 		SourceCodeLambda: "lambda/example",
-		FunctionProps: &awslambda.FunctionProps{
-			Environment: &map[string]*string{"TABLE": table},
-		},
 	})
 }

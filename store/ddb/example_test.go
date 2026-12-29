@@ -11,6 +11,7 @@ package ddb_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/fogfish/unwatch"
@@ -85,6 +86,29 @@ func ExampleStore_Range() {
 	}
 	// Output:
 	// 00apgx00 4k9x02ma 35
+}
+
+// ExampleFromEnvironment sets the variable itself, which a grant of package iac
+// does for a function that it deploys.
+func ExampleFromEnvironment() {
+	os.Setenv(ddb.TableVariable, "unwatch")
+	defer os.Unsetenv(ddb.TableVariable)
+
+	store, err := ddb.FromEnvironment(newStub(), unwatch.Config{})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	_, size, err := appendExample(store)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	fmt.Println(size)
+	// Output:
+	// 81
 }
 
 func ExampleNew() {

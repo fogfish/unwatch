@@ -74,6 +74,17 @@ One CloudWatch alarm on `OnFailureDestinationDeliveredEventCount` + `DroppedEven
 | `GrantWrite` | `dynamodb:UpdateItem` on the ARN of the table |
 | `GrantRead` | `dynamodb:Query` on the ARN of the table |
 
+Each call also gives the name of the table, as far as the grantee can take it (BUG-001):
+
+| Grantee | Permission | Variable `CONFIG_UNWATCH_DDB` | Annotation on the construct |
+| --- | --- | --- | --- |
+| has `AddEnvironment`, such as `awslambda.Function` | yes | `Ref` to the table; the other variables stay | none |
+| another `awslambda.IFunction`: an alias, a version, an imported function | yes | not set | a warning that names the variable |
+| anything else, such as a role | yes | not set | none |
+| a function that a grant of another `Infrastructure` has configured | no | unchanged: it names the first table | an error |
+
+Both grants of one `Infrastructure` on one function give two statements and one variable.
+
 ## The example app
 
-`iac/example`, started by its `cdk.json`, synthesises one stack with the construct and the function `lambda/example`. The function has `GrantWrite` and the name of the table in the variable `TABLE`, which only this example knows.
+`iac/example`, started by its `cdk.json`, synthesises one stack with the construct and the function `lambda/example`. The function has `GrantWrite`, ~~and the name of the table in the variable `TABLE`, which only this example knows~~ and from it the name of the table in `CONFIG_UNWATCH_DDB`. The app declares no variable for the function (BUG-001).

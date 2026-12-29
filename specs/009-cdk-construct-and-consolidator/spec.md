@@ -8,6 +8,8 @@
 
 **Input**: Issue F0009, "cdk-construct-and-consolidator": a client application gets a working Unwatch deployment by adding one construct to its own CDK app, in Go. Without it the client creates the table by hand, and history ends after 2 days because nothing consolidates expired pages. The normative sources are [storage.page], [storage.chunk], [storage.archives], [storage.consolidation], [storage.dynamodb], [read.path], [config.retention], [config.source], [arch.failure], [arch.security], [arch.packages], [example.tree], [example.item] and [example.consolidated].
 
+**Bugfix**: 2026-12-30 — [BUG-001](bugs/BUG-001.md) The grants also give a function the name of its table, and `ddb.FromEnvironment` reads it: scenarios 3.4 to 3.7, scenario 5.4, FR-007, FR-017, FR-034 to FR-036, SC-009
+
 Terms used below: the **client** is the application that imports the library, and its developer. The **consolidator** is the function that folds expired chunks into the next archive. The **infrastructure** is what the construct creates. The **next archive** of an archive is the one after it in the list of the configuration, whose id need not be the next number. The **failure bucket** is the on-failure destination of the consolidator. **Synthesis** is the run of the client's CDK app that produces the template of a stack.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -64,6 +66,10 @@ A developer deploys the table with the construct, and the store of the library r
 1. **Given** the synthesised table, **When** the DynamoDB store appends a segment and reads a range, **Then** its requests use exactly the keys of that table, `prefix` and `suffix`, and write the expiry into its TTL attribute, `t`.
 2. **Given** the DynamoDB store with these keys, **When** the conformance suite runs, **Then** it passes.
 3. **Given** the item of [example.item] with one segment, **When** it is written to the DynamoDB store and to the store in memory, **Then** both report 81 bytes, and 43 bytes more for a further segment of the same size.
+4. **Given** a function of the client that declares no table name, **When** it is granted write access, read access or both, **Then** it has one variable `CONFIG_UNWATCH_DDB` that refers to the table, its other variables stay, and there is no annotation. (BUG-001)
+5. **Given** a function whose variable `CONFIG_UNWATCH_DDB` names a table, **When** it makes its store with `ddb.FromEnvironment`, **Then** the requests go to that table; **and given** that the variable is missing or empty, **Then** it gets an error that matches `unwatch.ErrInvalidConfig` and names the variable. (BUG-001)
+6. **Given** a grantee that takes no variable, **When** it is granted access, **Then** it gets the permission; for an alias, a version or an imported function a warning names the variable, and for a role there is no annotation. (BUG-001)
+7. **Given** a function that a grant of one construct has configured, **When** a second construct grants it access, **Then** the synthesis reports an error, the function gets no permission on the second table, and its variable still names the first one. (BUG-001)
 
 ---
 
@@ -99,7 +105,7 @@ A developer uses the construct from a separate Go module, also twice in one stac
 1. **Given** a separate client module that is tidied and has its `go.sum`, **When** it synthesises the construct, **Then** the consolidator is built and the synthesis succeeds without a change to that module.
 2. **Given** two constructs in one stack, **When** it is synthesised, **Then** their functions have different names, each of at most 64 characters.
 3. **Given** the root package, `lambda`, `slog`, `sink/direct`, `store/ddb`, `store/mem` and `internal/cmd/consolidator`, **When** their dependencies are listed, **Then** neither CDK nor scud is among them.
-4. **Given** the example app of the repository, **When** it is synthesised, **Then** the template holds the infrastructure and the example function, which has write access to the table and knows its name.
+4. **Given** the example app of the repository, **When** it is synthesised, **Then** the template holds the infrastructure and the example function, which has write access to the table and knows its name from the grant alone: the app declares no variable for it (BUG-001).
 
 ---
 
@@ -135,6 +141,8 @@ A maintainer sees the exit demo of Phase 1 as one automated test: a Lambda funct
 - A stream was removed from the schema while segments still hold it: those chunks fail and reach the failure bucket. The documentation of the construct tells how long a stream stays declared.
 - `Alarm` is asked for with a single archive: there is nothing to watch, so there is no alarm.
 - A table of an earlier release with the keys `db` and `page`: the new release cannot use it, and it is not migrated.
+- `ddb.New` gets an empty table name while `CONFIG_UNWATCH_DDB` is set: it still fails, because it reads no environment. (BUG-001)
+- A grant has a nil grantee, or a nil or zero `Infrastructure`: as before, the first is an error annotation, and the others do nothing. (BUG-001)
 
 ## Requirements *(mandatory)*
 
@@ -148,7 +156,7 @@ A maintainer sees the exit demo of Phase 1 as one automated test: a Lambda funct
 - **FR-004**: The id of each segment MUST be the sort key of the source chunk without its archive character, and its chunk number MUST be that of the source chunk. Both are calculated without a read, so a repeated event overwrites its own result.
 - **FR-005**: It MUST handle each record of a batch independently and MUST report exactly the failed ones, each by its sequence number. A record that can never succeed MUST fail too and MUST NOT be skipped silently.
 - **FR-006**: Its logs and errors MUST name the sort key and MUST NOT hold the database or the content of an item.
-- **FR-007**: The handler MUST be the public package `unwatch/consolidator`. The program `internal/cmd/consolidator` MUST read the table name, the archives and the schema from its environment and start that handler. Only this program reads the environment; the library does not.
+- **FR-007**: The handler MUST be the public package `unwatch/consolidator`. The program `internal/cmd/consolidator` MUST read the table name, the archives and the schema from its environment and start that handler. ~~Only this program reads the environment; the library does not.~~ (superseded by BUG-001: a function of the client also needs the name of its table) Only this program reads these settings. The library reads no environment, with the one exception of `ddb.FromEnvironment` (FR-034).
 - **FR-008**: The conversion of an old image MUST have a fuzz test, and so MUST the reader of each serialised form and `NewDatabase`, which reads a stored name. Each of the new fuzz tests of the root package and of the consolidator MUST keep its seed corpus under `testdata/fuzz/`.
 
 **Construct**
@@ -161,7 +169,11 @@ A maintainer sees the exit demo of Phase 1 as one automated test: a Lambda funct
 - **FR-014**: The failure bucket MUST always exist beside the consolidator, block public access, be encrypted and refuse connections without TLS.
 - **FR-015**: The alarm and the `EventCount` metrics that it needs MUST exist only when `Props.Alarm` is set. The alarm MUST react to a single record that was delivered to the failure bucket or dropped.
 - **FR-016**: The consolidator MUST have no permission on the table but `dynamodb:UpdateItem`, besides what reading the stream, writing its logs and writing to the failure bucket need.
-- **FR-017**: `GrantWrite` MUST give exactly `dynamodb:UpdateItem` and `GrantRead` exactly `dynamodb:Query`, on the table only.
+- **FR-017**: `GrantWrite` MUST give exactly `dynamodb:UpdateItem` and `GrantRead` exactly `dynamodb:Query`, on the table only. Besides the permission (BUG-001):
+  - each MUST set the variable `CONFIG_UNWATCH_DDB` to the name of the table on a grantee that takes variables, such as `awslambda.Function`. Its other variables MUST stay, and both grants of one `Infrastructure` on one function are valid;
+  - for another `awslambda.IFunction`, which is an alias, a version or an imported function, a warning annotation on the construct MUST say that the variable cannot be set, and name it;
+  - for any other grantee, such as a role, nothing is set and there MUST be no warning. The GoDoc MUST say that the client passes the name;
+  - for a function that a grant of another `Infrastructure` has configured, the grant MUST give no permission, leave the variable as it is, and add an error annotation to the construct.
 - **FR-018**: `New` MUST return an error for what `Config.Resolve` refuses, for a schema without streams, and for settings of the consolidator above the 4 KB that Lambda allows for the environment. It MUST validate the other fields of `Props` too: a `TableName` that is given, and is no CDK token, has 3 to 255 characters of `A-Z`, `a-z`, `0-9`, `_`, `-` and `.`; a `RemovalPolicy` is one that both a table and a bucket can have. The error names the field.
 - **FR-019**: With a single archive `New` MUST create only the table, and `Alarm` MUST return nil, also when the alarm is asked for. The GoDoc MUST say so.
 - **FR-020**: Two constructs in one stack MUST have functions with different names of at most 64 characters.
@@ -185,6 +197,12 @@ A maintainer sees the exit demo of Phase 1 as one automated test: a Lambda funct
 - **FR-032**: The specification MUST be amended as follows: [storage.page], [storage.dynamodb] and [example.item] with the key names and the sizes; [arch.packages] with the placement of `iac` and the program of the consolidator; [config.source] with who gets settings from the environment and with the serialised forms; [storage.consolidation] with the target chunk, a source page that spans several target pages, records that cannot be consolidated and the optional alarm; [arch.failure] with the bounded retries, the bucket and the optional alarm; [arch.glossary] with consolidator, infrastructure and every new exported identifier.
 - **FR-033**: No test MUST need AWS access or credentials.
 
+**Table name of the client's functions (BUG-001)**
+
+- **FR-034**: `store/ddb` MUST export the constant `TableVariable`, with the value `CONFIG_UNWATCH_DDB`, and `FromEnvironment(client, config)`, which is `New` for the table that the variable names, and nothing more for this fix. It MUST read this one variable, once, in the call. When the variable is missing or empty, it MUST return `unwatch.ErrInvalidConfig` with a message that names the variable and the two grants. `New` MUST NOT change and MUST NOT read the environment.
+- **FR-035**: `iac/example` and the README MUST declare no variable for the table name, and `lambda/example` MUST call `ddb.FromEnvironment`. The variable `TABLE` MUST NOT be left in code, comments or documentation. The README, `store/ddb/doc.go`, `iac/doc.go` and the GoDoc of both grants MUST describe the variable, and MUST NOT say any more that the construct passes nothing or that the whole package `store/ddb` reads no environment.
+- **FR-036**: A new ADR, 014, MUST record the exception to Principle X, for `ddb.FromEnvironment` only, and the behaviour of the grants. It MUST refer to [ADR 009](../../adrs/009-lambda-middleware.md#decision), item 6, and [ADR 013](../../adrs/013-cdk-construct-and-consolidator.md#decision), item 6. No accepted ADR is edited. [config.source] and [arch.glossary] are amended with the fix.
+
 ### Out of Scope
 
 - Queue mode, its queue and its aggregator. `Config.Resolve` refuses it already.
@@ -193,13 +211,15 @@ A maintainer sees the exit demo of Phase 1 as one automated test: a Lambda funct
 - Global tables, point-in-time recovery and customer-managed keys.
 - Dashboards.
 - Constructs for other languages than Go.
+- The archives and the schema in the environment of the client's functions, one helper that makes the AWS client, store, sink and Recorder together, and several deployments for one function through the grants. (BUG-001)
 
 ### Key Entities
 
 - **Consolidator**: takes the deletion events of expired chunks and writes one coarser segment for each target page. It keeps no state.
 - **Infrastructure**: the resources of one Unwatch deployment in a stack of the client, with the grants for its functions.
 - **Source chunk and target chunk**: the expired chunk, and the chunk with the same number in the page of the next archive that receives its rows.
-- **Settings of the consolidator**: the table name, the archives and the schema in serialised form. The client's functions do not get them; they share the Go values.
+- **Settings of the consolidator**: the table name, the archives and the schema in serialised form. The client's functions do not get them; they share the Go values of the archives and the schema.
+- **Table variable**: `CONFIG_UNWATCH_DDB`, the name of the table for a function of the client. A grant sets it, and `ddb.FromEnvironment` reads it. It is not one of the settings of the consolidator. (BUG-001)
 - **Failure bucket**: keeps the complete record of each consolidation that was given up.
 - **Alarm**: optional, and tells that at least one record reached the failure bucket or was dropped.
 
@@ -215,6 +235,7 @@ A maintainer sees the exit demo of Phase 1 as one automated test: a Lambda funct
 - **SC-006**: Every mistake in the configuration, the schema, the other properties of the construct or the size of the settings that can be known before the deployment stops the synthesis.
 - **SC-007**: A function of a client that records or reads depends on no additional package because of the construct.
 - **SC-008**: The exit demo of Phase 1 runs as an automated test, and `task check` passes without AWS access.
+- **SC-009**: ~~A function that has a grant~~ (too wide: FR-017 leaves the name to the client for a role, an alias, a version and an imported function) A function that is itself the grantee and takes variables, such as `awslambda.Function`, and that makes its store with `ddb.FromEnvironment`, uses the table of that grant, and the client writes the name of the table nowhere. (BUG-001)
 
 ## Assumptions
 
@@ -227,7 +248,10 @@ A maintainer sees the exit demo of Phase 1 as one automated test: a Lambda funct
 - **The 4 KB count everything that the construct puts into the environment**, names and values. The length of a table name that is known only at deployment is counted as the longest one that DynamoDB allows, so the check may refuse slightly early and never late.
 - **The compact schema has no URNs, units, label names or heartbeats.** A schema read back from it serves decoding and encoding, and not the `Reader`.
 - **The serialised forms are read by the consolidator of the same release only**, since both are deployed together. They are no stored format and give no promise between versions.
-- **`lambda/example` changes so that it can be deployed**: its schema moves from its `main` package into a package that the example app imports too, and the program gets the table name from its environment. It is an application, so Principle X does not apply to it.
+- **`lambda/example` changes so that it can be deployed**: its schema moves from its `main` package into a package that the example app imports too, and the program gets the table name from its environment, through `ddb.FromEnvironment` (BUG-001). It is an application, so Principle X does not apply to it.
+- **The maintainer approved the exception to Principle X on 2026-12-30** (issue B0012), for `ddb.FromEnvironment` only: the application asks for the read by calling that function. (BUG-001)
+- **There is no separate grant for functions, such as `GrantWriteTo`.** `GrantWrite` on a function would then still compile and leave it without its table. (BUG-001)
+- **A value that the client has itself given to `CONFIG_UNWATCH_DDB` is replaced by the grant** without an annotation, because CDK replaces it and the issue asks only for a check of two constructs. The GoDoc of the grants says so. (BUG-001)
 - **The client module in `testdata` refers to the library in the repository with a `replace` directive.** Principle XIII forbids that in the released `go.mod`, which this is not: the fixture is never released, and it is no second module of the library.
 - **Tests that synthesise need Node.js and the module cache, but no AWS access.** `task check` therefore needs Node.js on the machine of a contributor, while clients that do not use `iac` never need it.
 - **The changed key names break the stored format.** The version is 0.x, so a minor release may do so when it is announced, by `[minor]` in the title of the pull request and in the README.

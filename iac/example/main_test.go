@@ -148,9 +148,10 @@ func TestTheExampleAppDeploysTheFunctionAndTheConstruct(t *testing.T) {
 		it.True(made.example != ""),
 	)
 	example := resources[made.example]
+	variables := map[string]any{"CONFIG_UNWATCH_DDB": map[string]any{"Ref": made.table}}
 
 	it.Then(t).Should(
-		it.Equal(jsonOf(variablesOf(example)["TABLE"]), jsonOf(map[string]any{"Ref": made.table})),
+		it.Equal(jsonOf(variablesOf(example)), jsonOf(variables)),
 		it.True(permits(resources, roleOf(example), "dynamodb:UpdateItem", made.table)),
 	)
 }

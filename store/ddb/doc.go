@@ -42,8 +42,14 @@
 //
 // A Store is safe for concurrent use. It does not keep the bytes given to
 // Append, and the bytes of a chunk that it yields belong to the caller. It reads
-// no environment and no credentials, starts no goroutine and needs no Close.
-// Retries and timeouts are those of the client that the caller supplies.
+// no credentials, starts no goroutine and needs no Close. Retries and timeouts
+// are those of the client that the caller supplies.
+//
+// New takes the name of the table as an argument and reads no environment.
+// FromEnvironment reads one variable, TableVariable, which the grants of the CDK
+// construct set on a function, and makes the store of the table that it names:
+//
+//	store, err := ddb.FromEnvironment(dynamodb.NewFromConfig(cfg), unwatch.Config{})
 //
 // The table has the hash key prefix and the sort key suffix, both text, and its
 // TTL attribute is t. The package neither creates the table nor switches on its
