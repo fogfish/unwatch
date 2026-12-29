@@ -14,9 +14,15 @@ created: 2026-12-29
   1. **`unwatch/consolidator`**, the handler of the table's stream, and the program `internal/cmd/consolidator`, which reads its settings from the environment and starts it.
   2. **`unwatch/iac`**, a CDK construct that creates the table, deploys the consolidator with `scud.NewFunctionGo`, connects them and grants access to the client's functions.
   3. **What the root package lacks for them**: a serialised form of the archives and of the schema, and a way to make a `Database` from its stored name. Export these and nothing more.
-  4. **`iac/example`**, a complete CDK app with a `cdk.json` that deploys the construct together with `lambda/example`, and a README section on how a client integrates it. The README and `doc.go` lists of what is not implemented are updated.
+  4. **The key names of the table** in `store/ddb`, changed to `prefix` and `suffix`.
+  5. **`iac/example`**, a complete CDK app with a `cdk.json` that deploys the construct together with `lambda/example`, and a README section on how a client integrates it. The README and `doc.go` lists of what is not implemented are updated.
 * **Decided by the maintainer**: `github.com/fogfish/scud` and AWS CDK (`github.com/aws/aws-cdk-go/awscdk/v2`, with `github.com/aws/constructs-go/constructs/v10` and `github.com/aws/jsii-runtime-go`) are allowed as direct dependencies despite Principle VII and ADR 001. Do not stop for them. Record the exception, and the dependency table, in a new ADR, as ADR 006 and ADR 009 do. Only `iac` and `iac/example` import them; the root package and everything that runs in a client's Lambda function never do.
 * **Placement**: `iac` is a package of the root module, not the separate module that [arch.packages] names. The construct compiles the consolidator from the same module version, so the two cannot differ, and a second module would need a `replace` or a release in two steps, which Principle XIII forbids or complicates. The new ADR records this, supersedes that part of ADR 006, and checks the graduation criterion "three or more independent processes", because consolidation is the third. The recommended answer is that the library does not graduate.
+* **Key names**, decided by the maintainer: the table follows the naming convention of `github.com/fogfish/dynamo`, the partition key `prefix` and the sort key `suffix`. `store/ddb` overrides them today with `db` and `page`, so this ticket changes the store first:
+  * remove `WithHashKey` and `WithSortKey` from `ddb.New`, so that the defaults of `dynamo/v4` apply, and rename the attributes in `store/ddb/item.go`. The values of the keys, the expiry `t` and the segment ids stay as they are. A segment id has 7 or 8 characters, so it cannot equal `prefix` or `suffix`;
+  * correct the item size in `internal/item`, which `store/mem` and `sink/direct` also use: the longer names add 6 bytes, so the item of [example.item] has 81 bytes and not 75, and about 22 segments of that size fit in 1 KB and not 23;
+  * the new ADR supersedes item 5 of ADR 006, which makes `db` and `page` permanent, and the 75 bytes of its item 6;
+  * this breaks the stored format. DynamoDB cannot rename the keys of a table, so a table with `db` and `page` is not readable by the new release and is not migrated. Announce it with `[minor]` in the title of the pull request and in the README; `apidiff` does not detect it.
 * **Construct**: the public API, to be kept this small.
 
   ```go
@@ -40,7 +46,7 @@ created: 2026-12-29
 
   | Resource | Properties |
   | --- | --- |
-  | DynamoDB table | partition key `db` (S), sort key `page` (S), TTL attribute `t` enabled, on-demand billing, stream `OLD_IMAGE`, no secondary index. The names are those of `store/ddb`, so share or test them and do not repeat them unchecked |
+  | DynamoDB table | partition key `prefix` (S), sort key `suffix` (S), TTL attribute `t` enabled, on-demand billing, stream `OLD_IMAGE`, no secondary index. The key names are the convention of `github.com/fogfish/dynamo`; see **Key names** |
   | Lambda function | `scud.FunctionGoProps` with `SourceCodeModule` `github.com/fogfish/unwatch` and `SourceCodeLambda` `internal/cmd/consolidator`; the table name, the archives and the schema in its environment |
   | Event source mapping | `TRIM_HORIZON`, `ReportBatchItemFailures`, `BisectBatchOnError`, bounded retries and a maximum record age below the 24 h that the stream keeps a record |
   | S3 bucket | the on-failure destination, which receives the complete record; public access blocked, encrypted, TLS enforced |
@@ -52,8 +58,10 @@ created: 2026-12-29
   ```json
   {"eventName": ["REMOVE"],
    "userIdentity": {"type": ["Service"], "principalId": ["dynamodb.amazonaws.com"]},
-   "dynamodb": {"Keys": {"page": {"S": [{"prefix": "0"}, {"prefix": "1"}]}}}}
+   "dynamodb": {"Keys": {"suffix": {"S": [{"prefix": "0"}, {"prefix": "1"}]}}}}
   ```
+
+  Here `suffix` is the sort key, and `prefix` is the operator of the filter and not the partition key.
 
   With a single archive there is nothing to consolidate, so only the table is created. `Alarm` then returns nil, and the GoDoc says so.
 * **Consolidator**, for each record of a batch:
@@ -75,6 +83,7 @@ created: 2026-12-29
   * CDK needs Node.js at synthesis and in tests. The workflows `build` and `check-test` set it up with a pinned version, and the README names it as a requirement of `iac` only.
 * **Not yet**: queue mode, its queue and its aggregator (`Config.Resolve` refuses it already); a tool that replays records from the bucket; use of an existing table; global tables, point-in-time recovery and customer-managed keys; dashboards; constructs for other languages than Go.
 * **Amend spec**:
+  * [storage.page], [storage.dynamodb] and [example.item]: the key names `prefix` and `suffix`, and the item sizes that follow from them.
   * [arch.packages]: `iac` is a package of the root module; the program of the consolidator.
   * [config.source]: only the consolidator gets its settings from the environment. The client's functions share the Go value of `Config` and the schema with the CDK app, because the library does not read the environment (Principle X). The serialised form of the archives and the schema.
   * [storage.consolidation]: the choice of the target chunk, a source page that spans several target pages, and what happens to a record that cannot be consolidated.
@@ -82,7 +91,8 @@ created: 2026-12-29
   * [arch.glossary]: consolidator, infrastructure and every new exported identifier.
 * **Done when**:
   * a synthesised stack of `iac.New` holds the resources above with these properties, checked with the `assertions` package of CDK, and the filter holds the ids of a custom `Config`;
-  * the table that is synthesised has the keys and the TTL attribute that `store/ddb` writes, checked by one test against both;
+  * the table that is synthesised has the keys `prefix` and `suffix` and the TTL attribute `t`, and one test checks them against the requests that `store/ddb` sends;
+  * `store/ddb` passes the conformance suite with these keys, reports 81 bytes for the item of [example.item], and `store/mem` reports the same;
   * an invalid `Config`, a schema without streams and settings above 4 KB are errors at synthesis;
   * two constructs in one stack synthesise with different function names;
   * a separate client module in `testdata`, tidied and with its `go.sum`, synthesises the construct, which includes the build of the function;
