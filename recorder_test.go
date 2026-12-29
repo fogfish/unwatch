@@ -23,11 +23,17 @@ import (
 	"github.com/fogfish/unwatch"
 	"github.com/fogfish/unwatch/internal/storetest"
 	"github.com/fogfish/unwatch/sink/direct"
+	"github.com/fogfish/unwatch/store/mem"
 )
 
 type (
 	Calls    struct{}
 	Unlisted struct{}
+
+	Access struct {
+		Read  unwatch.Counter
+		Write unwatch.Counter
+	}
 )
 
 const (
@@ -36,8 +42,8 @@ const (
 )
 
 var (
-	calls    = unwatch.Counter[Gateway, Calls](numCalls).Labels("read", "write")
-	unlisted = unwatch.Counter[Gateway, Unlisted](numUnlisted)
+	calls    = gateway.CounterBy[Calls, Access](numCalls)
+	unlisted = gateway.Counter[Unlisted](numUnlisted)
 )
 
 func recordedSchema() (unwatch.Schema, error) {
@@ -98,7 +104,7 @@ type fixture struct {
 }
 
 func assembled(config unwatch.Config) (*storetest.Observer, *unwatch.Recorder, error) {
-	memory, errMemory := storetest.NewMemory(config)
+	memory, errMemory := mem.New(config)
 	schema, errSchema := recordedSchema()
 	store := storetest.Observe(memory)
 	sink, errSink := direct.New(store, "env-1", config)
@@ -241,8 +247,8 @@ func TestRecorderWritesNothingBeforeTheIntervalPassed(t *testing.T) {
 
 func recordedInTwoPages(f fixture) {
 	f.clock.set(clock(9, 59, 30))
-	f.recorder.Record(bound(acme()), requests.Add(1), storage.Observe(10), latency.With("query").Observe(98))
-	f.recorder.Record(bound(globex()), requests.Add(5), calls.With("write").Add(3))
+	f.recorder.Record(bound(acme()), requests.Add(1), storage.Observe(10), latency.By.Query.Observe(98))
+	f.recorder.Record(bound(globex()), requests.Add(5), calls.By.Write.Add(3))
 
 	f.clock.set(clock(10, 0, 10))
 	f.recorder.Record(bound(acme()), requests.Add(2), storage.Observe(7))

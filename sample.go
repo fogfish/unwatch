@@ -26,6 +26,19 @@ func (s selection) sample(value int64) Sample {
 	return Sample{of: s, value: value}
 }
 
+// urn is empty for a selection without a stream and for a stream whose Go types
+// give no usable name.
+func (s selection) urn() string {
+	switch {
+	case s.name == nil:
+		return ""
+	case s.label == "":
+		return s.name()
+	default:
+		return s.name(s.label)
+	}
+}
+
 func (s selection) index() int {
 	switch s.label {
 	case "":
@@ -37,45 +50,65 @@ func (s selection) index() int {
 	}
 }
 
-// CounterSelection is the stream of one label of a counter. It is immutable,
-// safe for concurrent use and reusable. The zero value has no stream.
-type CounterSelection struct{ of selection }
+// Counter is the stream of one label of a counter, which a LabelledCounter
+// gives. The declaration of a counter is a CounterStream. A Counter is
+// immutable, safe for concurrent use and reusable. The zero value has no stream.
+type Counter struct{ of selection }
+
+// URN identifies the stream with its label. It is empty for the zero Counter
+// and for a stream whose Go types give no usable name.
+func (s Counter) URN() string {
+	return s.of.urn()
+}
 
 // Add makes a sample that adds the value to the selected stream. A negative
-// value makes an invalid sample, and so does the zero CounterSelection. It does
-// not fail or panic.
-func (s CounterSelection) Add(value int64) Sample {
+// value makes an invalid sample, and so does the zero Counter. It does not fail
+// or panic.
+func (s Counter) Add(value int64) Sample {
 	return s.of.sample(value)
 }
 
-// GaugeSelection is the stream of one label of a gauge. It is immutable, safe
-// for concurrent use and reusable. The zero value has no stream.
-type GaugeSelection struct{ of selection }
+// Gauge is the stream of one label of a gauge, which a LabelledGauge gives.
+// The declaration of a gauge is a GaugeStream. A Gauge is immutable, safe for
+// concurrent use and reusable. The zero value has no stream.
+type Gauge struct{ of selection }
+
+// URN identifies the stream with its label. It is empty for the zero Gauge
+// and for a stream whose Go types give no usable name.
+func (s Gauge) URN() string {
+	return s.of.urn()
+}
 
 // Observe makes a sample of the level of the selected stream. Any value is
-// valid, but the zero GaugeSelection makes an invalid sample. It does not fail
-// or panic.
-func (s GaugeSelection) Observe(value int64) Sample {
+// valid, but the zero Gauge makes an invalid sample. It does not fail or panic.
+func (s Gauge) Observe(value int64) Sample {
 	return s.of.sample(value)
 }
 
-// HistogramSelection is the stream of one label of a histogram. It is
-// immutable, safe for concurrent use and reusable. The zero value has no
-// stream.
-type HistogramSelection struct{ of selection }
+// Histogram is the stream of one label of a histogram, which a LabelledHistogram
+// gives. The declaration of a histogram is a HistogramStream. A Histogram is
+// immutable, safe for concurrent use and reusable. The zero value has no stream.
+type Histogram struct{ of selection }
+
+// URN identifies the stream with its label. It is empty for the zero Histogram
+// and for a stream whose Go types give no usable name.
+func (s Histogram) URN() string {
+	return s.of.urn()
+}
 
 // Observe makes a sample of one observation of the selected stream. A negative
-// value makes an invalid sample, and so does the zero HistogramSelection. It
-// does not fail or panic.
-func (s HistogramSelection) Observe(value int64) Sample {
+// value makes an invalid sample, and so does the zero Histogram. It does not
+// fail or panic.
+func (s Histogram) Observe(value int64) Sample {
 	return s.of.sample(value)
 }
 
 // Sample is one value of a stream. It is immutable and safe for concurrent use.
 // The zero value has no stream and is invalid.
 //
-// Passing a Sample to log/slog is not implemented yet: it has no LogValue
-// method, so what a handler writes for it has no defined form.
+// The handler of package github.com/fogfish/unwatch/slog records a Sample that is
+// passed to log/slog. A Sample has no LogValue method, so what any other handler
+// writes for it has no defined form.
 type Sample struct {
 	of    selection
 	value int64
@@ -85,15 +118,7 @@ type Sample struct {
 // computed on each call, and is empty for a sample without a stream or with a
 // stream whose Go types give no usable name.
 func (s Sample) URN() string {
-	if s.of.name == nil {
-		return ""
-	}
-
-	if s.of.label == "" {
-		return s.of.name()
-	}
-
-	return s.of.name(s.of.label)
+	return s.of.urn()
 }
 
 // Value returns the value that the sample was made with, also when the sample

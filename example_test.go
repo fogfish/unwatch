@@ -18,6 +18,7 @@ import (
 	"github.com/fogfish/gold"
 	"github.com/fogfish/unwatch"
 	"github.com/fogfish/unwatch/internal/storetest"
+	"github.com/fogfish/unwatch/store/mem"
 )
 
 type Gateway struct{}
@@ -29,6 +30,14 @@ type (
 	Storage  struct{}
 )
 
+// Operations are the labels of latency. Add new ones at the end only.
+type Operations struct {
+	Query  unwatch.Histogram
+	Mutate unwatch.Histogram
+}
+
+var gateway unwatch.Domain[Gateway]
+
 // The number of each stream, unique in the schema. Add new ones at the end only.
 const (
 	numRequests = iota + 1
@@ -38,10 +47,10 @@ const (
 )
 
 var (
-	requests = unwatch.Counter[Gateway, Requests](numRequests)
-	errors   = unwatch.Counter[Gateway, Errors](numErrors)
-	latency  = unwatch.Histogram[Gateway, Latency](numLatency, unwatch.Millisecond).Labels("query", "mutate")
-	storage  = unwatch.Gauge[Gateway, Storage](numStorage, unwatch.Byte).Heartbeat(24 * time.Hour)
+	requests = gateway.Counter[Requests](numRequests)
+	errors   = gateway.Counter[Errors](numErrors)
+	latency  = gateway.HistogramBy[Latency, Operations](numLatency, unwatch.Millisecond)
+	storage  = gateway.Gauge[Storage](numStorage, unwatch.Byte).Heartbeat(24 * time.Hour)
 )
 
 type (
@@ -59,8 +68,8 @@ func Example() {
 	fmt.Println(errors.URN())
 	fmt.Println(latency.URN())
 	fmt.Println(storage.URN())
-	fmt.Println(latency.URN("query"))
-	fmt.Println(latency.URN("delete"))
+	fmt.Println(latency.By.Query.URN())
+	fmt.Println(latency.Match("delete").URN())
 	// Output:
 	// urn:gateway:requests
 	// urn:gateway:errors
@@ -96,6 +105,25 @@ func ExampleCounterStream_Add() {
 	// urn:gateway:requests -1 false
 }
 
+func ExampleDomain() {
+	type Stock struct{}
+	type Goods struct {
+		Mug  unwatch.Gauge
+		Card unwatch.Gauge `unwatch:"gift-card"`
+	}
+	stock := gateway.GaugeBy[Stock, Goods](1, unwatch.Item)
+
+	fmt.Println(stock.By.Mug.Observe(250).URN())
+	fmt.Println(stock.By.Card.Observe(3).URN())
+	fmt.Println(stock.Match("gift-card").URN())
+	fmt.Println(stock.Match("shirt").URN())
+	// Output:
+	// urn:gateway:stock:mug
+	// urn:gateway:stock:gift-card
+	// urn:gateway:stock:gift-card
+	// urn:gateway:stock:other
+}
+
 func ExampleDB() {
 	acme := unwatch.DB(gold.ToIRI[Tenant]("acme"))
 
@@ -114,7 +142,7 @@ func ExampleRows_Add() {
 	}
 
 	at := time.Date(2026, 12, 28, 9, 5, 1, 0, time.UTC)
-	query := latency.With("query")
+	query := latency.By.Query
 	for _, sample := range []unwatch.Sample{
 		requests.Add(1), requests.Add(1), requests.Add(1), errors.Add(1),
 		query.Observe(98), query.Observe(120), query.Observe(410),
@@ -192,7 +220,7 @@ func ExampleRows_Coarsen() {
 	}
 
 	at := time.Date(2026, 12, 28, 9, 5, 0, 0, time.UTC)
-	query := latency.With("query")
+	query := latency.By.Query
 	for _, sample := range []unwatch.Sample{
 		requests.Add(3), errors.Add(1), query.Observe(98), query.Observe(120), query.Observe(410),
 	} {
@@ -239,7 +267,7 @@ func ExampleSchema_Encode() {
 	}
 
 	at := time.Date(2026, 12, 28, 9, 5, 1, 0, time.UTC)
-	query := latency.With("query")
+	query := latency.By.Query
 	for _, sample := range []unwatch.Sample{
 		requests.Add(1), requests.Add(1), requests.Add(1), errors.Add(1),
 		query.Observe(98), query.Observe(120), query.Observe(410),
@@ -508,7 +536,7 @@ func ExampleNewRows() {
 	}
 
 	at := time.Date(2026, 12, 28, 9, 5, 0, 0, time.UTC)
-	rows.Add(latency.With("query").Observe(98), at)
+	rows.Add(latency.By.Query.Observe(98), at)
 	rows.Add(latency.Observe(98), at)
 	rows.Add(requests.Add(1), at)
 
@@ -531,9 +559,9 @@ func printSeries(series []unwatch.Point) {
 
 // exampleReading is a reader at 09:10 of 2026-12-28 over an in-memory store
 // that holds the records.
-func exampleReading(records ...record) (*unwatch.Reader, *storetest.Memory, error) {
+func exampleReading(records ...record) (*unwatch.Reader, *mem.Store, error) {
 	config := unwatch.Config{Clock: func() time.Time { return clock(9, 10, 0) }}
-	store, errStore := storetest.NewMemory(config)
+	store, errStore := mem.New(config)
 	schema, errSchema := readSchema()
 	errPut := appendRecords(store, schema, acme(), finest(), 0, "aaaaaaaa", records...)
 	reader, errReader := unwatch.NewReader(config, schema, store)
@@ -606,7 +634,7 @@ func ExampleQuantile() {
 
 	for _, function := range []unwatch.Func{unwatch.P50, unwatch.Quantile(0.99)} {
 		series, err := reader.Fetch(context.Background(), acme(), unwatch.Query{
-			Stream: latency.With("query"), Func: function, From: clock(9, 5, 0), To: clock(9, 6, 0),
+			Stream: latency.By.Query, Func: function, From: clock(9, 5, 0), To: clock(9, 6, 0),
 		})
 		if err != nil {
 			fmt.Println(err)
@@ -652,7 +680,7 @@ func ExampleReader_FetchAll() {
 	fmt.Println(snapshot.Step())
 	asked, errAsked := snapshot.Series(requests, unwatch.Sum)
 	failed, errFailed := snapshot.Series(errors, unwatch.Sum)
-	slowest, errSlowest := snapshot.Series(latency.With("query"), unwatch.Max)
+	slowest, errSlowest := snapshot.Series(latency.By.Query, unwatch.Max)
 	if err := stderrors.Join(errAsked, errFailed, errSlowest); err != nil {
 		fmt.Println(err)
 	}

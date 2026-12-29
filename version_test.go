@@ -49,11 +49,11 @@ func TestDecodeRefusesStreamOfNewerSchema(t *testing.T) {
 func TestDecodeKeepsUnknownLabel(t *testing.T) {
 	t.Parallel()
 
-	extended := unwatch.Histogram[Gateway, Latency](numLatency, unwatch.Millisecond).Labels("query", "mutate", "delete")
+	extended := gateway.HistogramBy[Latency, WiderOperations](numLatency, unwatch.Millisecond)
 	newer, errNewer := unwatch.NewSchema(requests, errors, extended, storage)
 	it.Then(t).Must(it.Nil(errNewer))
 
-	segment, errEncode := newer.Encode(rowsOf(time.Minute, record{extended.With("delete").Observe(98), clock(9, 5, 0)}), clock(9, 0, 0))
+	segment, errEncode := newer.Encode(rowsOf(time.Minute, record{extended.By.Delete.Observe(98), clock(9, 5, 0)}), clock(9, 0, 0))
 	it.Then(t).Must(it.Nil(errEncode))
 
 	got := decoded(t, segment, clock(9, 0, 0), time.Minute)

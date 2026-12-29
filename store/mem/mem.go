@@ -6,7 +6,7 @@
 // https://github.com/fogfish/unwatch
 //
 
-package storetest
+package mem
 
 import (
 	"context"
@@ -16,9 +16,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fogfish/faults"
 	"github.com/fogfish/unwatch"
 	"github.com/fogfish/unwatch/internal/item"
 )
+
+const errNoNew = faults.Type("append: store is not made by New")
 
 // address is what finds a stored chunk.
 type address struct {
@@ -32,43 +35,50 @@ type entry struct {
 	segments map[unwatch.SegmentID][]byte
 }
 
-// Memory is a store that keeps segments in memory. It implements unwatch.Store
+// Store keeps segments in the memory of the process. It implements unwatch.Store
 // and is safe for concurrent use. It keeps a copy of the bytes that it is given
-// and yields copies, which belong to the caller.
-type Memory struct {
+// and yields copies, which belong to the caller. It starts no goroutine and
+// needs no Close. It never deletes a chunk, also not an expired one, so its
+// memory grows with what is written. New makes it: the zero Store has no
+// archive, so Append returns unwatch.ErrInvalidConfig and Range yields it for
+// every archive.
+type Store struct {
 	archives []unwatch.Archive
 	mutex    sync.Mutex
 	entries  map[address]entry
 }
 
-// NewMemory returns an empty store with the archives of the configuration. It
-// returns the error of config.Resolve.
-func NewMemory(config unwatch.Config) (*Memory, error) {
+// New returns an empty store with the archives of the configuration. Give it the
+// configuration of the Recorder and the Reader that use it. It returns the error
+// of config.Resolve.
+func New(config unwatch.Config) (*Store, error) {
 	resolved, err := config.Resolve()
 	if err != nil {
 		return nil, err
 	}
 
-	return &Memory{archives: resolved.Archives, entries: map[address]entry{}}, nil
+	return &Store{archives: resolved.Archives, entries: map[address]entry{}}, nil
 }
 
-// Append adds a segment to a chunk, as unwatch.Store says.
-func (store *Memory) Append(ctx context.Context, key unwatch.PageKey, id unwatch.SegmentID, segment []byte) (int, error) {
+// Append adds a segment to a chunk, as unwatch.Store says. The size that it
+// returns is the one that the DynamoDB store reports for the same chunk.
+//
+// It returns unwatch.ErrInvalidKey, unwatch.ErrMalformedSegment, the error of
+// the context and unwatch.ErrInvalidConfig for a Store that New did not make.
+func (store *Store) Append(ctx context.Context, key unwatch.PageKey, id unwatch.SegmentID, segment []byte) (int, error) {
 	if err := item.CheckAppend(ctx, key, id, segment); err != nil {
 		return 0, err
+	}
+
+	if store.entries == nil {
+		return 0, errNoNew.With(unwatch.ErrInvalidConfig)
 	}
 
 	store.mutex.Lock()
 	defer store.mutex.Unlock()
 
 	at := address{database: key.Database(), sortKey: key.SortKey()}
-	stored := store.entries[at]
-	if stored.segments == nil {
-		stored.segments = map[unwatch.SegmentID][]byte{}
-	}
-	stored.expiry = key.Expiry()
-	stored.segments[id] = slices.Clone(segment)
-	store.entries[at] = stored
+	store.put(at, key.Expiry(), id, segment)
 
 	chunk, err := store.chunk(at)
 	if err != nil {
@@ -78,8 +88,24 @@ func (store *Memory) Append(ctx context.Context, key unwatch.PageKey, id unwatch
 	return item.Size(at.database, chunk), nil
 }
 
-// Range yields the chunks of an archive, as unwatch.Store says.
-func (store *Memory) Range(ctx context.Context, db unwatch.Database, archive int, from, to time.Time) iter.Seq2[unwatch.Chunk, error] {
+// put keeps a copy of a segment and the expiry of its chunk. The caller holds the
+// mutex.
+func (store *Store) put(at address, expiry time.Time, id unwatch.SegmentID, segment []byte) {
+	stored := store.entries[at]
+	if stored.segments == nil {
+		stored.segments = map[unwatch.SegmentID][]byte{}
+	}
+	stored.expiry = expiry
+	stored.segments[id] = slices.Clone(segment)
+	store.entries[at] = stored
+}
+
+// Range yields the chunks of an archive, as unwatch.Store says. It copies them
+// before it yields the first one, so the caller may append while it reads.
+//
+// It yields unwatch.ErrInvalidKey, unwatch.ErrInvalidConfig,
+// unwatch.ErrOutOfRange or the error of the context.
+func (store *Store) Range(ctx context.Context, db unwatch.Database, archive int, from, to time.Time) iter.Seq2[unwatch.Chunk, error] {
 	return func(yield func(unwatch.Chunk, error) bool) {
 		span, err := item.NewSpan(store.archives, db, archive, from, to)
 		switch {
@@ -109,7 +135,7 @@ func (store *Memory) Range(ctx context.Context, db unwatch.Database, archive int
 
 // copied returns the chunks of a span in key order. They share nothing with the
 // store, so a caller may append while it reads them.
-func (store *Memory) copied(db unwatch.Database, span item.Span) ([]unwatch.Chunk, error) {
+func (store *Store) copied(db unwatch.Database, span item.Span) ([]unwatch.Chunk, error) {
 	store.mutex.Lock()
 	defer store.mutex.Unlock()
 
@@ -135,7 +161,7 @@ func (store *Memory) copied(db unwatch.Database, span item.Span) ([]unwatch.Chun
 }
 
 // chunk returns a copy of a stored chunk. The caller holds the mutex.
-func (store *Memory) chunk(at address) (unwatch.Chunk, error) {
+func (store *Store) chunk(at address) (unwatch.Chunk, error) {
 	stored := store.entries[at]
 	segments := make(map[unwatch.SegmentID][]byte, len(stored.segments))
 	for id, segment := range stored.segments {

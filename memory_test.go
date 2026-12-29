@@ -20,6 +20,7 @@ import (
 	"github.com/fogfish/unwatch"
 	"github.com/fogfish/unwatch/internal/storetest"
 	"github.com/fogfish/unwatch/sink/direct"
+	"github.com/fogfish/unwatch/store/mem"
 )
 
 // recordedInMinutes records one row in each of the minutes that follow, with
@@ -236,7 +237,7 @@ type refusedRecorder struct {
 func refusedRecorders(t *testing.T) []refusedRecorder {
 	t.Helper()
 
-	memory, errMemory := storetest.NewMemory(unwatch.Config{})
+	memory, errMemory := mem.New(unwatch.Config{})
 	sink, errSink := direct.New(memory, "env-1", unwatch.Config{})
 	schema, errSchema := recordedSchema()
 	it.Then(t).Must(it.Nil(errMemory), it.Nil(errSink), it.Nil(errSchema))
@@ -296,7 +297,7 @@ func TestStreamOfAnotherTypeIsUndeclared(t *testing.T) {
 	t.Parallel()
 
 	f := recording(t, unwatch.Config{})
-	other := unwatch.Gauge[Gateway, Unlisted](numRequests, unwatch.Item)
+	other := gateway.Gauge[Unlisted](numRequests, unwatch.Item)
 
 	f.recorder.Record(bound(acme()), other.Observe(1))
 

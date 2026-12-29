@@ -9,7 +9,6 @@
 package unwatch
 
 import (
-	"slices"
 	"time"
 
 	"github.com/fogfish/gold"
@@ -30,22 +29,9 @@ const (
 type description struct {
 	number    int
 	unit      Unit
-	labels    []string
+	labels    []string // "" keeps the index of a removed label
+	mistake   string   // what is wrong with the struct of the labels
 	heartbeat time.Duration
-}
-
-func (d description) withLabels(values []string) description {
-	d.labels = slices.Concat(d.labels, values)
-	return d
-}
-
-func streamURN[N, S any](declared, values []string) gold.URN[N, S] {
-	var label []string
-	if len(values) > 0 {
-		label = []string{resolve(declared, values...)}
-	}
-
-	return gold.URN[N, S](nameOf[N, S](label...))
 }
 
 // CounterStream is the declaration of a counter in the namespace N, named by
@@ -54,28 +40,6 @@ func streamURN[N, S any](declared, values []string) gold.URN[N, S] {
 // value is a declaration with the number zero, which NewSchema refuses.
 type CounterStream[N, S any] struct{ desc description }
 
-// Counter declares a counter that has the given number and counts items.
-//
-// The number stands for the URN of the stream in stored data. It is positive
-// and unique within a schema, which NewSchema checks. Declare the numbers of a
-// schema as one constant block with iota:
-//
-//	const (
-//		numRequests = iota + 1
-//		numErrors
-//	)
-//
-// Add a new constant only at the end of the block, so that no number changes or
-// is used again. NewSchema cannot detect either.
-//
-// A stream stays declared, with its type, until the last segment that holds it
-// has expired, also when nothing records it any more, because Schema.Decode
-// refuses a whole segment with a number that the schema does not have. Only
-// then remove the stream from the schema and replace its constant by _.
-func Counter[N, S any](number int) CounterStream[N, S] {
-	return CounterStream[N, S]{desc: description{number: number}}
-}
-
 // Unit returns a copy of the declaration that counts in the given unit. An
 // empty unit means Item.
 func (s CounterStream[N, S]) Unit(unit Unit) CounterStream[N, S] {
@@ -83,35 +47,19 @@ func (s CounterStream[N, S]) Unit(unit Unit) CounterStream[N, S] {
 	return s
 }
 
-// Labels returns a copy of the declaration with the values appended to its
-// labels. It copies the values and leaves the original unchanged.
-func (s CounterStream[N, S]) Labels(values ...string) CounterStream[N, S] {
-	s.desc = s.desc.withLabels(values)
-	return s
-}
-
 func (s CounterStream[N, S]) unlabelled() selection {
 	return selection{desc: s.desc, name: nameOf[N, S], kind: TypeCounter}
 }
 
-// With selects the stream of one label. A label that is not declared selects
-// the stream of the label "other".
-func (s CounterStream[N, S]) With(label string) CounterSelection {
-	return CounterSelection{of: s.unlabelled().with(label)}
-}
-
-// Add makes a sample that adds the value to the counter, without a label. A
-// negative value makes an invalid sample.
+// Add makes a sample that adds the value to the counter. A negative value
+// makes an invalid sample.
 func (s CounterStream[N, S]) Add(value int64) Sample {
 	return s.unlabelled().sample(value)
 }
 
-// URN identifies the stream. Without an argument it is the URN of the stream
-// itself. With one label it is the URN of that label, or of "other" when the
-// label is not declared; more than one argument gives "other" too. It is empty
-// when N or S gives no usable name. The arguments are not retained.
-func (s CounterStream[N, S]) URN(label ...string) gold.URN[N, S] {
-	return streamURN[N, S](s.desc.labels, label)
+// URN identifies the stream. It is empty when N or S gives no usable name.
+func (s CounterStream[N, S]) URN() gold.URN[N, S] {
+	return gold.URN[N, S](nameOf[N, S]())
 }
 
 // GaugeStream is the declaration of a gauge in the namespace N, named by the
@@ -119,20 +67,6 @@ func (s CounterStream[N, S]) URN(label ...string) gold.URN[N, S] {
 // or panic, and NewSchema reports the mistakes of a declaration. The zero value
 // is a declaration with the number zero, which NewSchema refuses.
 type GaugeStream[N, S any] struct{ desc description }
-
-// Gauge declares a gauge that has the given number and unit. An empty unit
-// means Item. The number is positive and unique within a schema, as Counter
-// describes.
-func Gauge[N, S any](number int, unit Unit) GaugeStream[N, S] {
-	return GaugeStream[N, S]{desc: description{number: number, unit: unit}}
-}
-
-// Labels returns a copy of the declaration with the values appended to its
-// labels. It copies the values and leaves the original unchanged.
-func (s GaugeStream[N, S]) Labels(values ...string) GaugeStream[N, S] {
-	s.desc = s.desc.withLabels(values)
-	return s
-}
 
 // Heartbeat returns a copy of the declaration with the given heartbeat, the
 // time for which a gauge carries its last value forward. Zero, the default,
@@ -151,24 +85,14 @@ func (s GaugeStream[N, S]) unlabelled() selection {
 	return selection{desc: s.desc, name: nameOf[N, S], kind: TypeGauge}
 }
 
-// With selects the stream of one label. A label that is not declared selects
-// the stream of the label "other".
-func (s GaugeStream[N, S]) With(label string) GaugeSelection {
-	return GaugeSelection{of: s.unlabelled().with(label)}
-}
-
-// Observe makes a sample of the level of the gauge, without a label. Any value
-// is valid.
+// Observe makes a sample of the level of the gauge. Any value is valid.
 func (s GaugeStream[N, S]) Observe(value int64) Sample {
 	return s.unlabelled().sample(value)
 }
 
-// URN identifies the stream. Without an argument it is the URN of the stream
-// itself. With one label it is the URN of that label, or of "other" when the
-// label is not declared; more than one argument gives "other" too. It is empty
-// when N or S gives no usable name. The arguments are not retained.
-func (s GaugeStream[N, S]) URN(label ...string) gold.URN[N, S] {
-	return streamURN[N, S](s.desc.labels, label)
+// URN identifies the stream. It is empty when N or S gives no usable name.
+func (s GaugeStream[N, S]) URN() gold.URN[N, S] {
+	return gold.URN[N, S](nameOf[N, S]())
 }
 
 // HistogramStream is the declaration of a histogram in the namespace N, named
@@ -177,40 +101,17 @@ func (s GaugeStream[N, S]) URN(label ...string) gold.URN[N, S] {
 // zero value is a declaration with the number zero, which NewSchema refuses.
 type HistogramStream[N, S any] struct{ desc description }
 
-// Histogram declares a histogram that has the given number and unit. An empty
-// unit means Item. The number is positive and unique within a schema, as
-// Counter describes.
-func Histogram[N, S any](number int, unit Unit) HistogramStream[N, S] {
-	return HistogramStream[N, S]{desc: description{number: number, unit: unit}}
-}
-
-// Labels returns a copy of the declaration with the values appended to its
-// labels. It copies the values and leaves the original unchanged.
-func (s HistogramStream[N, S]) Labels(values ...string) HistogramStream[N, S] {
-	s.desc = s.desc.withLabels(values)
-	return s
-}
-
 func (s HistogramStream[N, S]) unlabelled() selection {
 	return selection{desc: s.desc, name: nameOf[N, S], kind: TypeHistogram}
 }
 
-// With selects the stream of one label. A label that is not declared selects
-// the stream of the label "other".
-func (s HistogramStream[N, S]) With(label string) HistogramSelection {
-	return HistogramSelection{of: s.unlabelled().with(label)}
-}
-
-// Observe makes a sample of one observation, without a label. A negative value
-// makes an invalid sample.
+// Observe makes a sample of one observation. A negative value makes an
+// invalid sample.
 func (s HistogramStream[N, S]) Observe(value int64) Sample {
 	return s.unlabelled().sample(value)
 }
 
-// URN identifies the stream. Without an argument it is the URN of the stream
-// itself. With one label it is the URN of that label, or of "other" when the
-// label is not declared; more than one argument gives "other" too. It is empty
-// when N or S gives no usable name. The arguments are not retained.
-func (s HistogramStream[N, S]) URN(label ...string) gold.URN[N, S] {
-	return streamURN[N, S](s.desc.labels, label)
+// URN identifies the stream. It is empty when N or S gives no usable name.
+func (s HistogramStream[N, S]) URN() gold.URN[N, S] {
+	return gold.URN[N, S](nameOf[N, S]())
 }

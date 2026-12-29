@@ -17,13 +17,14 @@ import (
 	"github.com/fogfish/unwatch"
 	"github.com/fogfish/unwatch/internal/storetest"
 	"github.com/fogfish/unwatch/sink/direct"
+	"github.com/fogfish/unwatch/store/mem"
 )
 
 // Repeated writes of one page move to the next chunk before an item of the
 // store would exceed 1 KB.
 func ExampleNew() {
 	config := unwatch.Config{}
-	memory, errMemory := storetest.NewMemory(config)
+	memory, errMemory := mem.New(config)
 	store := storetest.Observe(memory)
 	sink, errSink := direct.New(store, "2026/12/28/[$LATEST]4f1a", config)
 	archive := unwatch.Archive{ID: 0, Step: time.Minute, Page: time.Hour, Retention: 48 * time.Hour}

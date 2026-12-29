@@ -17,7 +17,7 @@ import (
 
 	"github.com/fogfish/it/v2"
 	"github.com/fogfish/unwatch"
-	"github.com/fogfish/unwatch/internal/storetest"
+	"github.com/fogfish/unwatch/store/mem"
 )
 
 func benchmarkRecord(b *testing.B, ctx context.Context, sample unwatch.Sample) {
@@ -40,7 +40,7 @@ func benchmarkRecord(b *testing.B, ctx context.Context, sample unwatch.Sample) {
 func hourOfLatencies() []record {
 	records := make([]record, 60)
 	for i := range records {
-		records[i] = record{latency.With("query").Observe(int64(100 + i)), clock(8, i, 0)}
+		records[i] = record{latency.By.Query.Observe(int64(100 + i)), clock(8, i, 0)}
 	}
 
 	return records
@@ -48,14 +48,14 @@ func hourOfLatencies() []record {
 
 func BenchmarkReaderFetch(b *testing.B) {
 	config := unwatch.Config{Clock: func() time.Time { return exampleTime }}
-	store, errStore := storetest.NewMemory(config)
+	store, errStore := mem.New(config)
 	schema, errSchema := readSchema()
 	errPut := appendRecords(store, schema, acme(), finest(), 0, "aaaaaaaa", hourOfLatencies()...)
 	reader, errReader := unwatch.NewReader(config, schema, store)
 	if err := stderrors.Join(errStore, errSchema, errPut, errReader); err != nil {
 		b.Fatal(err)
 	}
-	query := unwatch.Query{Stream: latency.With("query"), Func: unwatch.P99, From: clock(8, 0, 0), To: clock(9, 0, 0)}
+	query := unwatch.Query{Stream: latency.By.Query, Func: unwatch.P99, From: clock(8, 0, 0), To: clock(9, 0, 0)}
 
 	b.ReportAllocs()
 	for b.Loop() {
@@ -125,7 +125,7 @@ func BenchmarkRowsMerge(b *testing.B) {
 }
 
 func pageRows() *unwatch.Rows {
-	query, mutate := latency.With("query"), latency.With("mutate")
+	query, mutate := latency.By.Query, latency.By.Mutate
 
 	var records []record
 	for minute := range 5 {

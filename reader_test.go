@@ -22,7 +22,7 @@ import (
 
 	"github.com/fogfish/it/v2"
 	"github.com/fogfish/unwatch"
-	"github.com/fogfish/unwatch/internal/storetest"
+	"github.com/fogfish/unwatch/store/mem"
 )
 
 type (
@@ -36,8 +36,8 @@ const (
 )
 
 var (
-	queued       = unwatch.Gauge[Gateway, Queued](numQueued, unwatch.Item).Heartbeat(5 * time.Minute)
-	transactions = unwatch.Gauge[Gateway, Transactions](numTransactions, unwatch.Item)
+	queued       = gateway.Gauge[Queued](numQueued, unwatch.Item).Heartbeat(5 * time.Minute)
+	transactions = gateway.Gauge[Transactions](numTransactions, unwatch.Item)
 )
 
 func readSchema() (unwatch.Schema, error) {
@@ -55,7 +55,7 @@ func coarsest() unwatch.Archive {
 // journal is a store in memory that records the start and the end of every
 // Range, runs a hook after the end of a chosen archive and fails on request.
 type journal struct {
-	*storetest.Memory
+	*mem.Store
 	mutex   sync.Mutex
 	entries []string
 	after   map[int]func()
@@ -63,9 +63,9 @@ type journal struct {
 }
 
 func newJournal(config unwatch.Config) (*journal, error) {
-	memory, err := storetest.NewMemory(config)
+	memory, err := mem.New(config)
 
-	return &journal{Memory: memory, after: map[int]func(){}}, err
+	return &journal{Store: memory, after: map[int]func(){}}, err
 }
 
 func (j *journal) note(what string, archive int) {
@@ -91,7 +91,7 @@ func (j *journal) Range(ctx context.Context, db unwatch.Database, archive int, f
 			return
 		}
 
-		for chunk, err := range j.Memory.Range(ctx, db, archive, from, to) {
+		for chunk, err := range j.Store.Range(ctx, db, archive, from, to) {
 			if !yield(chunk, err) {
 				return
 			}
@@ -403,14 +403,14 @@ func TestReaderCountsTheSamplesOfOneLabel(t *testing.T) {
 
 	setup, at := reading(t, unwatch.Config{}), clock(8, 0, 10)
 	put(t, setup.store, finest(), 0, "aaaaaaaa",
-		record{latency.With("query").Observe(10), at}, record{latency.Observe(100), at},
-		record{latency.Observe(200), at}, record{calls.With("read").Add(3), at},
-		record{calls.Add(7), at}, record{calls.With("write").Add(11), at},
+		record{latency.By.Query.Observe(10), at}, record{latency.Observe(100), at},
+		record{latency.Observe(200), at}, record{calls.By.Read.Add(3), at},
+		record{calls.Add(7), at}, record{calls.By.Write.Add(11), at},
 	)
 
 	sums := []float64{}
 	for _, query := range []unwatch.Query{
-		{Stream: latency.With("query")}, {Stream: latency}, {Stream: calls.With("read")}, {Stream: calls},
+		{Stream: latency.By.Query}, {Stream: latency}, {Stream: calls.By.Read}, {Stream: calls},
 	} {
 		query.Func, query.From, query.To = unwatch.Sum, clock(8, 0, 0), clock(9, 0, 0)
 		sums = append(sums, summed(fetched(t, setup, query)))
@@ -448,7 +448,7 @@ func TestReaderRefusesAQueryWithoutStreamOrFunction(t *testing.T) {
 	for _, query := range []unwatch.Query{
 		{Func: unwatch.Sum},
 		{Stream: (*unwatch.CounterStream[Gateway, Requests])(nil), Func: unwatch.Sum},
-		{Stream: unwatch.CounterSelection{}, Func: unwatch.Sum},
+		{Stream: unwatch.Counter{}, Func: unwatch.Sum},
 		{Stream: requests},
 	} {
 		query.From, query.To = exampleTime.Add(-time.Hour), exampleTime
@@ -654,16 +654,16 @@ func TestReaderIsNotDisturbedByALabelOfANewerSchema(t *testing.T) {
 	t.Parallel()
 
 	setup, at := reading(t, unwatch.Config{}), clock(9, 0, 10)
-	wider := latency.Labels("delete")
+	wider := gateway.HistogramBy[Latency, WiderOperations](numLatency, unwatch.Millisecond)
 	newer, errSchema := unwatch.NewSchema(requests, errors, wider, storage)
 	errPut := appendRecords(setup.store, newer, acme(), finest(), 0, "aaaaaaaa",
-		record{latency.With("query").Observe(10), at}, record{wider.With("delete").Observe(999), at},
+		record{latency.By.Query.Observe(10), at}, record{wider.By.Delete.Observe(999), at},
 	)
 	it.Then(t).Must(it.Nil(errSchema), it.Nil(errPut))
 
 	sums := []float64{}
 	for _, query := range []unwatch.Query{
-		{Stream: latency.With("query")}, {Stream: latency}, {Stream: latency.With("other")},
+		{Stream: latency.By.Query}, {Stream: latency}, {Stream: latency.Match("other")},
 	} {
 		query.Func, query.From, query.To = unwatch.Sum, clock(9, 0, 0), clock(9, 5, 0)
 		sums = append(sums, summed(fetched(t, setup, query)))

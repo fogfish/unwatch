@@ -40,6 +40,8 @@ type (
 	Fleet struct{}
 )
 
+var gateway unwatch.Domain[Gateway]
+
 // The number of each stream, unique in the schema. Add new ones at the end only.
 const (
 	numRequests = iota + 1
@@ -47,8 +49,8 @@ const (
 )
 
 var (
-	requests = unwatch.Counter[Gateway, Requests](numRequests)
-	latency  = unwatch.Histogram[Gateway, Latency](numLatency, unwatch.Millisecond)
+	requests = gateway.Counter[Requests](numRequests)
+	latency  = gateway.Histogram[Latency](numLatency, unwatch.Millisecond)
 )
 
 type event struct {

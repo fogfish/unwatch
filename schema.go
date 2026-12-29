@@ -30,6 +30,18 @@ func (s HistogramStream[N, S]) stream() Stream {
 	return Stream{urn: string(s.URN()), kind: TypeHistogram, desc: s.desc}
 }
 
+func (s LabelledCounter[N, S, L]) stream() Stream {
+	return Stream{urn: string(s.URN()), kind: TypeCounter, desc: s.desc}
+}
+
+func (s LabelledGauge[N, S, L]) stream() Stream {
+	return Stream{urn: string(s.URN()), kind: TypeGauge, desc: s.desc}
+}
+
+func (s LabelledHistogram[N, S, L]) stream() Stream {
+	return Stream{urn: string(s.URN()), kind: TypeHistogram, desc: s.desc}
+}
+
 // Stream describes one stream of a schema. It is immutable and safe for
 // concurrent use.
 type Stream struct {
@@ -62,7 +74,8 @@ func (s Stream) Unit() Unit {
 
 // Labels returns the labels of the stream. The position of a label is its
 // index: "other" is at position 0, and the declared labels follow in the order
-// of declaration. The caller owns the returned slice.
+// of declaration. A removed label, declared as a field _, is "" and keeps its
+// index. The caller owns the returned slice.
 func (s Stream) Labels() []string {
 	return table(s.desc.labels)
 }
@@ -79,14 +92,16 @@ func (s Stream) Heartbeat() time.Duration {
 type Schema struct{ streams []Stream }
 
 // NewSchema checks the declarations and collects them into a schema. Each one
-// is a CounterStream, a GaugeStream or a HistogramStream. The given slice is
-// not retained. It reads the names of the Go types, so names set with
+// is made by a Domain: a CounterStream, a GaugeStream, a HistogramStream or the
+// labelled form of one. The given slice is not retained. It reads the names of the Go types, so names set with
 // gold.Register must be set before.
 //
 // It returns an empty schema and an error that matches ErrInvalidSchema when a
 // declaration is nil, a Go type gives no usable name, a number is not positive,
-// a number or a URN is used twice, a label is declared twice, a label is empty,
-// contains ":" or is "other", or a heartbeat is negative.
+// a number or a URN is used twice, the labels are not a struct with exported
+// fields of type Counter, Gauge or Histogram as the stream needs, a label is
+// declared twice, a label contains ":" or is "other", or a heartbeat is
+// negative.
 func NewSchema(streams ...declaration) (Schema, error) {
 	checked := make([]Stream, 0, len(streams))
 
@@ -146,7 +161,14 @@ func checkNumber(stream Stream) error {
 }
 
 func checkLabels(stream Stream) error {
+	if stream.desc.mistake != "" {
+		return errLabelsType.With(ErrInvalidSchema, stream.urn, stream.desc.mistake)
+	}
+
 	for i, label := range stream.desc.labels {
+		if label == "" {
+			continue
+		}
 		if !valid(label) {
 			return errLabelNotAllowed.With(ErrInvalidSchema, stream.urn, label)
 		}

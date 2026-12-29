@@ -2,6 +2,7 @@
 
 **Status**: Accepted
 **Date**: 2026-12-28
+**Amended by**: [ADR 012](012-typed-labels-and-domain.md), which replaces `Labels` and the functions that declare streams
 
 ## Context
 

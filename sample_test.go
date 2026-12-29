@@ -37,7 +37,7 @@ func TestSampleOfCounter(t *testing.T) {
 func TestSampleOfLabel(t *testing.T) {
 	t.Parallel()
 
-	sampled(t, latency.With("query").Observe(105), "urn:gateway:latency:query", 105, true)
+	sampled(t, latency.By.Query.Observe(105), "urn:gateway:latency:query", 105, true)
 }
 
 // Scenario 4.3 from specs/001-schema-and-stream-identity/spec.md
@@ -51,7 +51,7 @@ func TestSampleWithoutLabel(t *testing.T) {
 func TestSampleOfUndeclaredLabel(t *testing.T) {
 	t.Parallel()
 
-	sampled(t, latency.With("delete").Observe(105), "urn:gateway:latency:other", 105, true)
+	sampled(t, latency.Match("delete").Observe(105), "urn:gateway:latency:other", 105, true)
 }
 
 // Scenario 4.5 from specs/001-schema-and-stream-identity/spec.md
@@ -88,18 +88,20 @@ func TestExtremeValuesAreKept(t *testing.T) {
 func TestSelectionWithoutDeclaredLabel(t *testing.T) {
 	t.Parallel()
 
-	sampled(t, requests.With("query").Add(1), "urn:gateway:requests:other", 1, true)
-	sampled(t, storage.With("").Observe(1), "urn:gateway:storage:other", 1, true)
-	sampled(t, latency.With("").Observe(1), "urn:gateway:latency:other", 1, true)
+	sampled(t, bareRequests.Match("query").Add(1), "urn:gateway:requests:other", 1, true)
+	sampled(t, bareStorage.Match("").Observe(1), "urn:gateway:storage:other", 1, true)
+	sampled(t, latency.Match("").Observe(1), "urn:gateway:latency:other", 1, true)
 }
 
 func TestSampleWithoutStream(t *testing.T) {
 	t.Parallel()
 
 	sampled(t, unwatch.Sample{}, "", 0, false)
-	sampled(t, unwatch.CounterSelection{}.Add(1), "", 1, false)
-	sampled(t, unwatch.GaugeSelection{}.Observe(1), "", 1, false)
-	sampled(t, unwatch.HistogramSelection{}.Observe(1), "", 1, false)
+	sampled(t, unwatch.Counter{}.Add(1), "", 1, false)
+	sampled(t, unwatch.Gauge{}.Observe(1), "", 1, false)
+	sampled(t, unwatch.Histogram{}.Observe(1), "", 1, false)
+	sampled(t, unwatch.LabelledCounter[Gateway, Calls, Access]{}.By.Read.Add(1), "", 1, false)
+	it.Then(t).Should(it.Equal(unwatch.Counter{}.URN(), ""))
 }
 
 func TestZeroDeclaration(t *testing.T) {
@@ -115,20 +117,20 @@ func TestZeroDeclaration(t *testing.T) {
 		it.Equal(histogram.URN(), "urn:gateway:latency"),
 	)
 	sampled(t, counter.Add(-1), "urn:gateway:requests", -1, false)
-	sampled(t, counter.With("query").Add(1), "urn:gateway:requests:other", 1, true)
-	sampled(t, gauge.With("query").Observe(-1), "urn:gateway:storage:other", -1, true)
-	sampled(t, histogram.With("query").Observe(1), "urn:gateway:latency:other", 1, true)
+	sampled(t, unwatch.LabelledCounter[Gateway, Requests, struct{}]{}.Match("query").Add(1), "urn:gateway:requests:other", 1, true)
+	sampled(t, unwatch.LabelledGauge[Gateway, Storage, struct{}]{}.Match("query").Observe(-1), "urn:gateway:storage:other", -1, true)
+	sampled(t, unwatch.LabelledHistogram[Gateway, Latency, struct{}]{}.Match("query").Observe(1), "urn:gateway:latency:other", 1, true)
 }
 
 func TestSampleOfTypeWithoutName(t *testing.T) {
 	t.Parallel()
 
-	declared := unwatch.Counter[Gateway, []string](1)
+	declared := gateway.CounterBy[[]string, Access](1)
 
 	it.Then(t).Should(
 		it.Equal(declared.URN(), ""),
-		it.Equal(declared.URN("query"), ""),
+		it.Equal(declared.By.Read.URN(), ""),
 	)
 	sampled(t, declared.Add(1), "", 1, true)
-	sampled(t, declared.With("query").Add(1), "", 1, true)
+	sampled(t, declared.Match("query").Add(1), "", 1, true)
 }

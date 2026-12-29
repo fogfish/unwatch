@@ -43,8 +43,8 @@ func drawnValues() []int64 {
 func drawnStreams() []func(int64) unwatch.Sample {
 	return []func(int64) unwatch.Sample{
 		requests.Add, errors.Add, latency.Observe,
-		latency.With("query").Observe, latency.With("mutate").Observe, latency.With("delete").Observe,
-		storage.Observe, storage.With("disk").Observe,
+		latency.By.Query.Observe, latency.By.Mutate.Observe, latency.Match("delete").Observe,
+		storage.Observe, bareStorage.Match("disk").Observe,
 	}
 }
 

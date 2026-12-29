@@ -17,6 +17,7 @@ import (
 	"github.com/fogfish/unwatch"
 	"github.com/fogfish/unwatch/internal/storetest"
 	"github.com/fogfish/unwatch/store/ddb"
+	"github.com/fogfish/unwatch/store/mem"
 )
 
 var _ unwatch.Store = (*ddb.Store)(nil)
@@ -52,7 +53,7 @@ func written(t *testing.T, store unwatch.Store) (sizes []int, chunks []string) {
 func TestStoresAgree(t *testing.T) {
 	t.Parallel()
 
-	memory, err := storetest.NewMemory(unwatch.Config{})
+	memory, err := mem.New(unwatch.Config{})
 	it.Then(t).Must(it.Nil(err))
 
 	sizes, chunks := written(t, opened(t, newStub()))

@@ -79,7 +79,7 @@ func recordsAt(at time.Time, samples ...unwatch.Sample) []record {
 }
 
 func exampleRecords() []record {
-	query := latency.With("query")
+	query := latency.By.Query
 
 	return slices.Concat(
 		recordsAt(clock(9, 5, 1), requests.Add(1), requests.Add(1), requests.Add(1), errors.Add(1)),
@@ -234,9 +234,9 @@ func TestEachLabelHasItsOwnCell(t *testing.T) {
 	t.Parallel()
 
 	rows := rowsOf(time.Minute, recordsAt(clock(9, 5, 0),
-		latency.With("query").Observe(10),
-		latency.With("mutate").Observe(20),
-		latency.With("delete").Observe(30),
+		latency.By.Query.Observe(10),
+		latency.By.Mutate.Observe(20),
+		latency.Match("delete").Observe(30),
 		latency.Observe(40),
 	)...)
 	got := withoutBuckets(snapshot(rows))

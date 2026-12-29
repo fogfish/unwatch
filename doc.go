@@ -27,6 +27,10 @@
 // schema does not have. Only then remove the stream from the schema and replace
 // its constant by _.
 //
+// A Domain is the namespace and declares its streams. The labels of a stream are
+// the fields of a struct, so a misspelt label does not compile either, and Match
+// finds the label of a name that is known only at run time.
+//
 // Declare the streams, collect them into a schema and make a sample:
 //
 //	type (
@@ -34,18 +38,25 @@
 //		Latency struct{}
 //	)
 //
+//	type Operations struct {
+//		Query  unwatch.Histogram
+//		Mutate unwatch.Histogram
+//	}
+//
 //	const (
 //		numLatency = iota + 1
 //	)
 //
-//	latency := unwatch.Histogram[Gateway, Latency](numLatency, unwatch.Millisecond).Labels("query", "mutate")
+//	var gateway unwatch.Domain[Gateway]
+//
+//	latency := gateway.HistogramBy[Latency, Operations](numLatency, unwatch.Millisecond)
 //
 //	schema, err := unwatch.NewSchema(latency)
 //	if err != nil {
 //		return err
 //	}
 //
-//	sample := latency.With("query").Observe(12)
+//	sample := latency.By.Query.Observe(12)
 //	fmt.Println(schema.Streams()[0].URN(), sample.URN(), sample.Value())
 //
 // It prints urn:gateway:latency urn:gateway:latency:query 12.
@@ -119,7 +130,9 @@
 // A change of the Step or Page of an archive needs a new ID.
 //
 // A Store keeps the segments. The one in DynamoDB is that of package
-// github.com/fogfish/unwatch/store/ddb. Slot.Key gives the key of a chunk, one
+// github.com/fogfish/unwatch/store/ddb, and the one in memory, for tests and
+// local development, that of github.com/fogfish/unwatch/store/mem. The program
+// github.com/fogfish/unwatch/example/tour shows the library on it. Slot.Key gives the key of a chunk, one
 // of the parts in which a page is stored, and NewSegmentID the name of a segment
 // inside the chunk. Append writes the segment under that name, so a repeated
 // call leaves one segment, and returns the size of the stored item. Range yields
@@ -197,6 +210,9 @@
 //	// at shutdown
 //	err = rec.Flush(ctx)
 //
+// Package github.com/fogfish/unwatch/slog records through log/slog instead of
+// Record: its handler takes the samples out of each log record.
+//
 // What did not arrive is kept and sent again, unchanged, by the next flush that
 // sends. Drops counts what the Recorder dropped: samples that are not valid,
 // whose stream the schema does not have or that have no database, and rows that
@@ -224,7 +240,7 @@
 //	}
 //
 //	series, err := reader.Fetch(ctx, tenant, unwatch.Query{
-//		Stream: latency.With("query"), Func: unwatch.P99,
+//		Stream: latency.By.Query, Func: unwatch.P99,
 //		From: from, To: to, MaxPoints: 500,
 //	})
 //	if err != nil {
@@ -310,10 +326,9 @@
 //
 // Not implemented yet: creation of the DynamoDB table and its TTL, consolidation
 // of pages, a store without TTL events, with the scheduled job that calls the
-// Consolidator, the carrier payload of rows of absolute time, slog attributes,
-// the OpenTelemetry mapping, the queue sink of queue mode, the carrier sink,
-// Drain and Absorb, the slog handler, and with it the explicit database of a
-// sample, WrapCarrier and the Carrier type of package
+// Consolidator, the carrier payload of rows of absolute time, the OpenTelemetry
+// mapping, the queue sink of queue mode, the carrier sink, Drain and Absorb,
+// WrapCarrier and the Carrier type of package
 // github.com/fogfish/unwatch/lambda, flushing after the response through a
 // Lambda extension (every flush is joined before the return), deployment with
 // CDK (the example function is compiled and not deployed), the serialised

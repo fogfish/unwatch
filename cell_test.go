@@ -41,11 +41,11 @@ func mixedRecords() []record {
 	return slices.Concat(
 		recordsAt(clock(9, 5, 0),
 			requests.Add(1), requests.Add(1),
-			latency.Observe(1), latency.With("delete").Observe(2),
-			latency.With("query").Observe(4), latency.With("mutate").Observe(1024),
-			storage.Observe(5), storage.With("disk").Observe(6),
+			latency.Observe(1), latency.Match("delete").Observe(2),
+			latency.By.Query.Observe(4), latency.By.Mutate.Observe(1024),
+			storage.Observe(5), bareStorage.Match("disk").Observe(6),
 		),
-		recordsAt(clock(9, 6, 0), requests.Add(3), latency.With("query").Observe(2)),
+		recordsAt(clock(9, 6, 0), requests.Add(3), latency.By.Query.Observe(2)),
 	)
 }
 
@@ -179,7 +179,7 @@ func TestStreamsOfTwoTypesStayApart(t *testing.T) {
 	t.Parallel()
 
 	at := clock(9, 5, 0)
-	shared := unwatch.Gauge[Gateway, Storage](numRequests, unwatch.Item)
+	shared := gateway.Gauge[Storage](numRequests, unwatch.Item)
 	counted := record{requests.Add(1), at}
 	measured := record{shared.Observe(5), at}
 	gauge := level(at, 1, 5, 5, 5, 5, at)
