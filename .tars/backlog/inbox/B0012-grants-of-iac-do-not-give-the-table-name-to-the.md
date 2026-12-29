@@ -20,10 +20,8 @@ created: 2026-12-30
   * `grant` in `iac/grant.go` only adds the IAM statement.
 * **Reproducer** (from reading the code, not run): in `iac/example/main.go`, remove `Environment` from `newService`, or misspell `TABLE`. Nothing in the construct reports it at synthesis. The function gets an empty name from `os.Getenv`, and `ddb.New` refuses it at the start of the function with "new: table name is empty".
 * **Requested by the maintainer**: the infrastructure declares one common variable, such as `CONFIG_UNWATCH_DDB`; the grants give the permission and also set the variable, in a dedicated `GrantWriteTo` that takes `awslambda.Function` or within `GrantWrite`; the helpers of Unwatch read the variable, so that the developer of a function does nothing special.
-* **Open decision, for the maintainer**: Principle X says that the library "MUST NOT read environment variables", and the request needs that. The maintainer has not yet approved an exception. If this item does not record an answer when the run starts, ask in QUESTIONS.md before any code is written, and do not edit the constitution.
-  * **A (recommended)**: an exception for `ddb.FromEnvironment` only, recorded in a new ADR 014. The application asks for the read by calling that function, as it asks for that of `Start` in ADR 009, item 6. `New` still reads nothing.
-  * B: no exception. The library exports only the constant, and the function calls `ddb.New(client, os.Getenv(ddb.TableVariable), config)`. The name is then shared and checked by the compiler, but the function is not configured by itself.
-* **Scope**: the grants configure the function, and the store reads what they wrote. This fix belongs to F0009 (`specs/009-cdk-construct-and-consolidator`). Read the whole ticket file first: its **Open decision** (may `ddb.FromEnvironment` read the environment, despite Principle X) needs the answer of the maintainer before any code is written, and its **Known facts** save a prototype. With answer A:
+* **Decided by the maintainer**, 2026-12-30: an exception to Principle X, which says that the library "MUST NOT read environment variables", is approved for `ddb.FromEnvironment` only. The application asks for the read by calling that function, as it asks for that of `Start` in ADR 009, item 6. `ddb.New` and everything else still read nothing. Record the exception in a new ADR 014 and do not edit the constitution.
+* **Scope**: the grants configure the function, and the store reads what they wrote. This fix belongs to F0009 (`specs/009-cdk-construct-and-consolidator`). The maintainer approved on 2026-12-30 that `ddb.FromEnvironment`, and nothing else, reads the environment despite Principle X; ADR 014 records it. Add no `GrantWriteTo`. Read the whole ticket file first: its **Known facts** save a prototype.
   1. **`store/ddb`** gets two exports and nothing more. `New` does not change; it stays the way to name a table explicitly, for tests and for a function that uses several tables.
 
      ```go
@@ -48,7 +46,7 @@ created: 2026-12-30
      Both grants of one `Infrastructure` on the same function are valid.
   3. **Example and documentation**: `iac/example` and the README declare no `Environment`, `lambda/example` calls `ddb.FromEnvironment`, and `TABLE` disappears from code, comments and documentation. Correct what is no longer true: "The construct passes nothing to your functions" in the README, and "It reads no environment" in `store/ddb/doc.go`, which stays true of `New`. Describe the variable in `iac/doc.go` and in the GoDoc of both grants.
   4. **ADR 014**, for the exception and the behaviour of the grants. It refers to ADR 009 and ADR 013, and no accepted ADR is edited.
-* **Why the existing grants** and not `GrantWriteTo`: with a second method, `GrantWrite(function)` still compiles and is still incomplete, which is this bug. The signatures stay, so `apidiff` reports only additions.
+* **Advice: no separate `GrantWriteTo`**. With a second method, `GrantWrite(function)` would still compile and leave the function without its table name, which is this bug. The existing grants set the variable instead. Their signatures stay, so `apidiff` reports only additions.
 * **Known facts**, confirmed with a prototype on CDK v2.280.0:
   * A Go type assertion on an interface that holds only `AddEnvironment(*string, *string, *awslambda.EnvironmentOptions) awslambda.Function` succeeds for `awslambda.Function` and fails for a version, an alias, an imported function and a role. The version, the alias and the imported function implement `awslambda.IFunction`; the role does not.
   * `AddEnvironment` replaces an existing value without an error, so CDK does not detect two deployments on one function. A mark on the node can: `Node().AddMetadata("unwatch:table", <Node().Addr() of the construct>, nil)`, read back with `Node().Metadata()`, returned the string. The plan may choose another way, but no mutable package-level state (Principle X).
@@ -58,7 +56,7 @@ created: 2026-12-30
   * [config.source]: the grants give the functions of a client the name of the table, and only that; `ddb.FromEnvironment` reads it.
   * [arch.glossary]: `ddb.TableVariable` and `ddb.FromEnvironment`, and what the two grants now do.
   * In `specs/009-cdk-construct-and-consolidator`: FR-017, the grants in `contracts/api.md`, and the grants and the example app in `contracts/infrastructure.md`.
-* **Done when**: with answer A of the open decision,
+* **Done when**:
   * a function without `Environment` has `CONFIG_UNWATCH_DDB` in the template after `GrantWrite`, and after `GrantRead`, with a `Ref` to the table;
   * the other variables of a function that has its own `Environment` stay;
   * both grants on one function give the two permissions and one variable, and no annotation;
