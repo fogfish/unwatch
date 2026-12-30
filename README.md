@@ -217,11 +217,12 @@ A due flush runs beside the handler and is joined before the return. With `Every
 
 ### Functions without a route to AWS
 
-A function that has no route to AWS or to a database records in carrier mode. The sink of package `sink/carrier` sends nothing: the function returns what it has recorded inside its response, as one payload, and its caller merges that into the database that it chooses. Add these declarations to the program above, with the import `github.com/fogfish/unwatch/sink/carrier`:
+Use carrier mode in a function that has no route to AWS or to a database, such as one in a VPC without endpoints. The sink of package `sink/carrier` sends nothing: the function returns what it has recorded inside its response, as one payload, and its caller merges that into the database that it chooses. The middleware `WrapCarrier` of package `unwatch/lambda` puts the payload into each response that embeds `Carrier`, as the field `_metrics`. Add these declarations to the program above, with the import `github.com/fogfish/unwatch/sink/carrier`:
 
 ```go
 type Answer struct {
-	Metrics []byte `json:"metrics,omitempty"`
+	unwatchlambda.Carrier
+	Tenant string `json:"tenant"`
 }
 
 // Isolated makes the Recorder of the isolated function. Call it once.
@@ -234,14 +235,14 @@ func Isolated() (*unwatch.Recorder, error) {
 	return unwatch.NewRecorder(unwatch.Config{}, schema, carrier.New())
 }
 
-// Work returns the handler of the isolated function.
-func Work(rec *unwatch.Recorder) func(context.Context, Event) (Answer, error) {
-	return func(ctx context.Context, event Event) (Answer, error) {
-		rec.Drain()       // start empty
-		defer rec.Drain() // leave nothing behind
+// ServeIsolated runs the isolated function. It does not return.
+func ServeIsolated(rec *unwatch.Recorder) {
+	work := func(ctx context.Context, event Event) (Answer, error) {
 		rec.Record(ctx, requests.Add(1))
-		return Answer{Metrics: rec.Drain()}, nil
+		return Answer{Tenant: event.Tenant}, nil
 	}
+
+	lambda.Start(unwatchlambda.WrapCarrier(rec, work))
 }
 
 // Merge is the part of the caller, after it has decoded the response.
@@ -250,12 +251,17 @@ func Merge(rec *unwatch.Recorder, tenant unwatch.Database, response Answer) {
 }
 ```
 
-- `Drain` returns everything that the `Recorder` holds and leaves it empty. Drain at the start, deferred and into the response, so that nothing of one invocation reaches another.
+- A response has only the samples of its own invocation. The result, error and panic of the handler are not changed.
+- Every caller must absorb, also one that invokes the function for asynchronous work, otherwise the metrics of that call are lost.
 - The payload names no database: the caller gives it to `Absorb`, and its own flushes send it.
-- Every caller must absorb, also one that invokes the function for asynchronous work, otherwise the metrics of that call are lost. A response with an error carries no metrics.
+- A response with an error carries no metrics: the samples of that invocation are discarded.
+- A response that would be longer than 6,291,456 bytes with its metrics goes out without them.
+- A response that cannot embed `Carrier` takes the payload in a field of its own. The handler then calls `Drain`, which returns everything that the `Recorder` holds and leaves it empty: at the start, deferred and into the response, so that nothing of one invocation reaches another.
 - A payload is at most `Config.PayloadLimit` bytes long, 262,144 by default. `Drain` leaves out the oldest rows that do not fit and counts them as `Overflow`.
 - `Absorb` returns nothing. It drops a payload that it cannot use whole, and `rec.Drops().Refused` of the caller counts it.
 - The caller needs the streams of the isolated function, with the same numbers and types, and the same `Step` of the finest archive. Deploy a new stream to the caller first; until then its payloads are refused.
+
+[`lambda/example/isolated`](lambda/example/isolated/main.go) is a complete function in carrier mode, and [`lambda/example/caller`](lambda/example/caller/main.go) invokes it and absorbs its metrics. The caller runs both in one process, without AWS: `go run ./lambda/example/caller`.
 
 ### Read
 
@@ -646,7 +652,8 @@ A push to `main` that changes a Go file, `go.mod` or `go.sum` since the last rel
 - one helper that makes the AWS client, the store, the sink and the `Recorder` together
 - several deployments for one function through the grants: a grant of a second construct is an error of the synthesis
 - global tables, point-in-time recovery and customer-managed keys
-- `WrapCarrier` and the `Carrier` type of package `lambda`
+- a CDK app that deploys the example of carrier mode in a VPC
+- metrics in a Go error: a response with an error carries none
 - flushing after the response through a Lambda extension: every flush is joined before the return
 - OpenTelemetry mapping
 - read-only archives kept after a change of step or page

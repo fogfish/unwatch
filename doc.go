@@ -224,17 +224,27 @@
 // which it sends with the rest:
 //
 //	// isolated function
+//	type Response struct {
+//		unwatchlambda.Carrier
+//		Body string `json:"body"`
+//	}
+//
 //	rec, err := unwatch.NewRecorder(config, schema, carrier.New())
 //
 //	func handler(ctx context.Context, req Request) (Response, error) {
-//		rec.Drain()       // start empty
-//		defer rec.Drain() // leave nothing behind
 //		rec.Record(ctx, requests.Add(1))
-//		return Response{Body: body, Metrics: rec.Drain()}, nil
+//		return Response{Body: body}, nil
 //	}
+//
+//	lambda.Start(unwatchlambda.WrapCarrier(rec, handler))
 //
 //	// caller, after it has decoded the response
 //	rec.Absorb(tenant, response.Metrics)
+//
+// The middleware WrapCarrier of package github.com/fogfish/unwatch/lambda,
+// imported as unwatchlambda, drains the Recorder into each response. A response
+// that cannot embed Carrier takes the payload in a field of its own: the handler
+// calls Drain at its start, deferred and into that field.
 //
 // Metrics is a []byte, which encoding/json writes as base64 text. The payload
 // names no database. Every caller must absorb, otherwise the metrics of that
@@ -380,9 +390,10 @@
 // Not implemented yet: a store without TTL events, with the scheduled job that
 // calls the Consolidator, the OpenTelemetry mapping, queue mode with its queue
 // sink, its queue and its aggregator (a Config with the sink Queue is refused
-// with ErrNotImplemented), WrapCarrier and the Carrier type of package
-// github.com/fogfish/unwatch/lambda, flushing after the response through a
-// Lambda extension (every flush is joined before the return), read-only
-// archives, a user interface, dashboards, alerting and a tool that replays the
-// records of the failure bucket of the consolidator, which keeps them.
+// with ErrNotImplemented), a CDK app that deploys the example of carrier mode in
+// a VPC, metrics in a Go error (a response with an error carries none), flushing
+// after the response through a Lambda extension (every flush is joined before
+// the return), read-only archives, a user interface, dashboards, alerting and a
+// tool that replays the records of the failure bucket of the consolidator, which
+// keeps them.
 package unwatch

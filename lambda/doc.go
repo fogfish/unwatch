@@ -65,9 +65,21 @@
 // lambda/example is a complete function in direct mode, which the CDK app
 // iac/example deploys.
 //
+// WrapCarrier is for carrier mode, in a function that has no route to AWS or to
+// a database. Nothing is flushed: the response of the handler embeds Carrier,
+// and takes the metrics of the invocation to the caller:
+//
+//	lambda.Start(unwatchlambda.WrapCarrier(rec, handler))
+//
+// Every caller must absorb them with Recorder.Absorb of its own Recorder,
+// otherwise the metrics of that call are lost. The program
+// lambda/example/isolated is a complete function in carrier mode, and the
+// program lambda/example/caller invokes it and absorbs its metrics.
+//
 // Not implemented yet:
 //
-//   - WrapCarrier and the Carrier type.
+//   - A CDK app that deploys the example of carrier mode in a VPC.
+//   - Metrics in a Go error: a response with an error carries none.
 //   - Flushing after the response through a Lambda extension: every flush is
 //     joined before the return of the wrapped handler.
 package lambda

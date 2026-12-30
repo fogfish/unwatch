@@ -6,9 +6,9 @@
 // https://github.com/fogfish/unwatch
 //
 
-// Package telemetry declares what the function of
-// github.com/fogfish/unwatch/lambda/example records, for the function and for
-// the app that deploys it.
+// Package telemetry declares what the programs under
+// github.com/fogfish/unwatch/lambda/example record, and what the app of
+// github.com/fogfish/unwatch/iac/example deploys for the direct one.
 package telemetry
 
 import (

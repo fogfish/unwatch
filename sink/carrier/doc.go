@@ -13,11 +13,23 @@
 // database that it chooses with Recorder.Absorb of its own Recorder, which
 // sends it with the rest.
 //
-// The isolated function drains its Recorder at the start of an invocation,
-// deferred, and into its response, so that nothing of one invocation reaches
-// another:
+// The isolated function wraps its handler with the middleware WrapCarrier of
+// package github.com/fogfish/unwatch/lambda, imported as unwatchlambda, and its
+// response embeds the type Carrier of that package, which adds the field
+// _metrics:
+//
+//	type Response struct {
+//		unwatchlambda.Carrier
+//		Body string `json:"body"`
+//	}
 //
 //	rec, err := unwatch.NewRecorder(config, schema, carrier.New())
+//	lambda.Start(unwatchlambda.WrapCarrier(rec, handler))
+//
+// A response that cannot embed Carrier takes the payload in a field of its own.
+// Then the handler drains the Recorder itself, at the start of an invocation,
+// deferred, and into the response, so that nothing of one invocation reaches
+// another:
 //
 //	func handler(ctx context.Context, req Request) (Response, error) {
 //		rec.Drain()
@@ -38,8 +50,4 @@
 // application that holds a Sink in a field is another sink, so Drain of its
 // Recorder returns nothing. A type that embeds Sink has its methods and is a
 // carrier sink too.
-//
-// The middleware WrapCarrier of package lambda, which is to drain on every
-// return path, and the Carrier type, which is to add the field _metrics to a
-// response, are not implemented yet.
 package carrier

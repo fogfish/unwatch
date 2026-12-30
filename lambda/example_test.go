@@ -10,6 +10,7 @@ package lambda_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -183,6 +184,121 @@ func ExampleOnShutdown() {
 	// Output:
 	// 0 <nil>
 	// 1 <nil>
+}
+
+// exampleCarrier returns the Recorder of an isolated function and a caller,
+// whose clocks show exampleTime.
+func exampleCarrier() (*unwatch.Recorder, fixture, error) {
+	now := exampleTime
+	rec, errRecorder := isolatedRecorder(unwatch.Config{Clock: func() time.Time { return now }})
+	caller, errCaller := exampleAssembled(unwatch.EveryInvocation, &now)
+
+	return rec, caller, errors.Join(errRecorder, errCaller)
+}
+
+// absorbing absorbs the metrics of each response into acme, flushes, and prints
+// the number of requests that the caller then reads.
+func (f fixture) absorbing(responses ...answer) {
+	for _, out := range responses {
+		f.recorder.Absorb(acme(), out.Metrics)
+	}
+	if err := f.recorder.Flush(context.Background()); err != nil {
+		fmt.Println(err)
+	}
+
+	fmt.Println(f.sum(acme()))
+}
+
+// The response of an isolated function takes its metrics to the caller.
+func ExampleWrapCarrier() {
+	rec, caller, err := exampleCarrier()
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	handle := unwatchlambda.WrapCarrier(rec, adding(rec, 1, "done", nil))
+	first, errFirst := handle(context.Background(), request{})
+	second, errSecond := handle(context.Background(), request{})
+	if err := errors.Join(errFirst, errSecond); err != nil {
+		fmt.Println(err)
+	}
+
+	caller.absorbing(first, second)
+	// Output: 2 <nil>
+}
+
+// The metrics of a failed invocation are discarded, also for the next one.
+func ExampleWrapCarrier_discarded() {
+	rec, caller, err := exampleCarrier()
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	broken := unwatchlambda.WrapCarrier(rec, adding(rec, 5, "partial", errRefused))
+	working := unwatchlambda.WrapCarrier(rec, adding(rec, 1, "done", nil))
+	refused, _ := broken(context.Background(), request{})
+	done, err := working(context.Background(), request{})
+	if err != nil {
+		fmt.Println(err)
+	}
+
+	caller.absorbing(refused, done)
+	// Output: 1 <nil>
+}
+
+// The result and the error of the handler are returned unchanged.
+func ExampleWrapCarrier_outcome() {
+	rec, _, err := exampleCarrier()
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	handle := unwatchlambda.WrapCarrier(rec, adding(rec, 1, "partial", errRefused))
+	out, err := handle(context.Background(), request{})
+
+	fmt.Println(out.Body, err, len(out.Metrics))
+	// Output: partial order refused 0
+}
+
+// The metrics are one optional field of the response.
+func ExampleCarrier_Attach() {
+	out := answer{Body: "done"}
+	before, errBefore := json.Marshal(out)
+	out.Attach([]byte{1, 2, 3})
+	after, errAfter := json.Marshal(out)
+	if err := errors.Join(errBefore, errAfter); err != nil {
+		fmt.Println(err)
+	}
+
+	fmt.Println(string(before))
+	fmt.Println(string(after))
+	// Output:
+	// {"body":"done"}
+	// {"_metrics":"AQID","body":"done"}
+}
+
+// A response that would be too long with its metrics goes out without them.
+func ExampleWrapCarrier_limit() {
+	rec, _, err := exampleCarrier()
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	for _, size := range []int{4, 6_291_456} {
+		out, err := unwatchlambda.WrapCarrier(rec, filled(rec, "a", size))(context.Background(), request{})
+		if err != nil {
+			fmt.Println(err)
+		}
+
+		fmt.Println(len(out.Body), len(out.Metrics) > 0)
+	}
+	// Output:
+	// 4 true
+	// 6291456 false
 }
 
 // Start is the whole main of a function: Wrap, plus the shutdown flush. It does
