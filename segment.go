@@ -25,8 +25,8 @@ const version = 1
 // the rows by page first, with Rows.Between.
 //
 // A segment holds the rows of one page, each relative to the start of the page.
-// It is not the carrier payload, which holds rows of absolute time. The segment
-// has no id.
+// It is not the carrier payload of Recorder.Drain, which holds rows of absolute
+// time and which Recorder.Absorb reads. The segment has no id.
 //
 // Encode returns ErrInvalidStep for nil or zero rows. It returns ErrInvalidPage
 // for a page start that is not a multiple of the step, for rows without cells
@@ -106,12 +106,21 @@ func readVersion(r *reader) error {
 func (s Schema) readRows(r *reader, rows *Rows, start time.Time) error {
 	index := uint64(0)
 	for smallest := uint64(0); smallest == 0 || r.more(); smallest = 1 {
-		at := r.at
-		index = readRowIndex(r, index, smallest, rows.step)
-		s.readCells(r, rows, rowAfter(r, at, start, time.Duration(index)*rows.step))
+		index = s.readRow(r, rows, start, index, smallest)
 	}
 
 	return r.err
+}
+
+// readRow reads one interval of a segment or a payload, its offset from the
+// previous one and then its cells, and returns its index, counted in steps from
+// start. The offset is at least smallest.
+func (s Schema) readRow(r *reader, rows *Rows, start time.Time, previous, smallest uint64) uint64 {
+	at := r.at
+	index := readRowIndex(r, previous, smallest, rows.step)
+	s.readCells(r, rows, rowAfter(r, at, start, time.Duration(index)*rows.step))
+
+	return index
 }
 
 func readRowIndex(r *reader, previous, smallest uint64, step time.Duration) uint64 {

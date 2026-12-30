@@ -139,7 +139,7 @@ The application starts every flush, and in a Lambda function the [middleware](#l
 - `FlushIfEveryCall` flushes only when `FlushInterval` is `EveryInvocation`.
 - `Flush`, at shutdown, sends everything that is left and is the only one that returns an error.
 
-A flush ends within `FlushTimeout`, 1 s by default, when the store respects its context. What did not arrive is kept and sent again, unchanged, by the next flush that sends. At most `MemoryCap` rows, 10,000 by default, wait to be sent. `rec.Drops()` counts what was dropped: invalid, undeclared and unbound samples, and rows that were late or beyond the memory cap.
+A flush ends within `FlushTimeout`, 1 s by default, when the store respects its context. What did not arrive is kept and sent again, unchanged, by the next flush that sends. At most `MemoryCap` rows, 10,000 by default, wait to be sent. `rec.Drops()` counts what was dropped: invalid, undeclared and unbound samples, rows that were late or beyond the memory cap or the payload limit, and payloads that `Absorb` refused (`Refused`).
 
 ### Log with slog
 
@@ -214,6 +214,48 @@ func ServeTenants(rec *unwatch.Recorder) {
 ```
 
 A due flush runs beside the handler and is joined before the return. With `EveryInvocation` as `FlushInterval`, each invocation sends its own samples before it returns. No flush runs into the last 100 ms of an invocation, and the result, error and panic of the handler are not changed. The flush at shutdown is a best effort. [`lambda/example`](lambda/example/main.go) is a complete function in direct mode on DynamoDB. [`iac/example`](iac/example/main.go) deploys it, and its grant gives the function the name of the table, which `ddb.FromEnvironment` reads.
+
+### Functions without a route to AWS
+
+A function that has no route to AWS or to a database records in carrier mode. The sink of package `sink/carrier` sends nothing: the function returns what it has recorded inside its response, as one payload, and its caller merges that into the database that it chooses. Add these declarations to the program above, with the import `github.com/fogfish/unwatch/sink/carrier`:
+
+```go
+type Answer struct {
+	Metrics []byte `json:"metrics,omitempty"`
+}
+
+// Isolated makes the Recorder of the isolated function. Call it once.
+func Isolated() (*unwatch.Recorder, error) {
+	schema, err := Schema()
+	if err != nil {
+		return nil, err
+	}
+
+	return unwatch.NewRecorder(unwatch.Config{}, schema, carrier.New())
+}
+
+// Work returns the handler of the isolated function.
+func Work(rec *unwatch.Recorder) func(context.Context, Event) (Answer, error) {
+	return func(ctx context.Context, event Event) (Answer, error) {
+		rec.Drain()       // start empty
+		defer rec.Drain() // leave nothing behind
+		rec.Record(ctx, requests.Add(1))
+		return Answer{Metrics: rec.Drain()}, nil
+	}
+}
+
+// Merge is the part of the caller, after it has decoded the response.
+func Merge(rec *unwatch.Recorder, tenant unwatch.Database, response Answer) {
+	rec.Absorb(tenant, response.Metrics)
+}
+```
+
+- `Drain` returns everything that the `Recorder` holds and leaves it empty. Drain at the start, deferred and into the response, so that nothing of one invocation reaches another.
+- The payload names no database: the caller gives it to `Absorb`, and its own flushes send it.
+- Every caller must absorb, also one that invokes the function for asynchronous work, otherwise the metrics of that call are lost. A response with an error carries no metrics.
+- A payload is at most `Config.PayloadLimit` bytes long, 262,144 by default. `Drain` leaves out the oldest rows that do not fit and counts them as `Overflow`.
+- `Absorb` returns nothing. It drops a payload that it cannot use whole, and `rec.Drops().Refused` of the caller counts it.
+- The caller needs the streams of the isolated function, with the same numbers and types, and the same `Step` of the finest archive. Deploy a new stream to the caller first; until then its payloads are refused.
 
 ### Read
 
@@ -604,11 +646,8 @@ A push to `main` that changes a Go file, `go.mod` or `go.sum` since the last rel
 - one helper that makes the AWS client, the store, the sink and the `Recorder` together
 - several deployments for one function through the grants: a grant of a second construct is an error of the synthesis
 - global tables, point-in-time recovery and customer-managed keys
-- the carrier sink
-- `Drain` and `Absorb`
 - `WrapCarrier` and the `Carrier` type of package `lambda`
 - flushing after the response through a Lambda extension: every flush is joined before the return
-- the carrier payload of rows of absolute time
 - OpenTelemetry mapping
 - read-only archives kept after a change of step or page
 - a user interface

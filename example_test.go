@@ -19,6 +19,8 @@ import (
 	"github.com/fogfish/gold"
 	"github.com/fogfish/unwatch"
 	"github.com/fogfish/unwatch/internal/storetest"
+	"github.com/fogfish/unwatch/sink/carrier"
+	"github.com/fogfish/unwatch/sink/direct"
 	"github.com/fogfish/unwatch/store/mem"
 )
 
@@ -590,6 +592,153 @@ func ExampleRecorder_Drops() {
 	// tenant:acme 09:07 1 3 0 0
 	// tenant:acme 09:08 1 4 0 0
 	// tenant:acme 09:09 1 5 0 0
+}
+
+// exampleIsolated returns a Recorder in carrier mode with a clock that the
+// example moves.
+func exampleIsolated(now *time.Time) (*unwatch.Recorder, error) {
+	config := unwatch.Config{Clock: func() time.Time { return *now }}
+	schema, errSchema := recordedSchema()
+	recorder, errRecorder := unwatch.NewRecorder(config, schema, carrier.New())
+
+	return recorder, stderrors.Join(errSchema, errRecorder)
+}
+
+// exampleCaller returns a Recorder over a store in memory and a Reader of that
+// store.
+func exampleCaller(now *time.Time) (*unwatch.Recorder, *unwatch.Reader, error) {
+	config := unwatch.Config{Clock: func() time.Time { return *now }}
+	schema, errSchema := recordedSchema()
+	store, errStore := mem.New(config)
+	sink, errSink := direct.New(store, "env-1", config)
+	recorder, errRecorder := unwatch.NewRecorder(config, schema, sink)
+	reader, errReader := unwatch.NewReader(config, schema, store)
+
+	return recorder, reader, stderrors.Join(errSchema, errStore, errSink, errRecorder, errReader)
+}
+
+func ExampleRecorder_Absorb() {
+	ctx, now := context.Background(), exampleTime
+	config := unwatch.Config{Clock: func() time.Time { return now }}
+	schema, errSchema := recordedSchema()
+	carried, errCarried := unwatch.NewRecorder(config, schema, carrier.New())
+	caller, reader, errCaller := exampleCaller(&now)
+	if err := stderrors.Join(errSchema, errCarried, errCaller); err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	carried.Record(ctx, requests.Add(3))
+	metrics := carried.Drain()
+
+	caller.Absorb(acme(), metrics)
+	if err := caller.Flush(ctx); err != nil {
+		fmt.Println(err)
+	}
+	printFetched(reader, unwatch.Query{Stream: requests, Func: unwatch.Sum, From: clock(9, 5, 0), To: clock(9, 6, 0)})
+	// Output:
+	// 09:05 3 true
+}
+
+func ExampleRecorder_Drain() {
+	ctx, now := context.Background(), exampleTime
+	recorder, err := exampleIsolated(&now)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	recorder.Record(ctx, requests.Add(1))
+	first, second := recorder.Drain(), recorder.Drain()
+
+	fmt.Println(len(first) > 0, len(second))
+	// Output:
+	// true 0
+}
+
+func ExampleRecorder_Absorb_refused() {
+	ctx, now := context.Background(), exampleTime
+	carried, errCarried := exampleIsolated(&now)
+	store, caller, errCaller := exampleRecorder(unwatch.Config{}, &now)
+	if err := stderrors.Join(errCarried, errCaller); err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	carried.Record(ctx, requests.Add(1))
+	damaged := append(carried.Drain(), 0)
+	caller.Absorb(acme(), damaged)
+
+	if err := caller.Flush(ctx); err != nil {
+		fmt.Println(err)
+	}
+	fmt.Println(caller.Drops().Refused, "refused,", len(store.Updates()), "updates")
+	// Output:
+	// 1 refused, 0 updates
+}
+
+func ExampleRecorder_Absorb_limits() {
+	ctx, now := context.Background(), exampleTime.Add(-2*time.Hour)
+	carried, errCarried := exampleIsolated(&now)
+	_, caller, errCaller := exampleRecorder(unwatch.Config{LateLimit: time.Hour, MemoryCap: 2}, &now)
+	if err := stderrors.Join(errCarried, errCaller); err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	carried.Record(ctx, requests.Add(1))
+	now = exampleTime
+	carried.Record(ctx, requests.Add(2), errors.Add(1), storage.Observe(7))
+	caller.Absorb(acme(), carried.Drain())
+
+	drops := caller.Drops()
+	fmt.Println(drops.Late, "late,", drops.Overflow, "beyond the cap")
+	// Output:
+	// 1 late, 1 beyond the cap
+}
+
+func ExampleRecorder_Absorb_concurrent() {
+	ctx, now := context.Background(), exampleTime
+	carried, errCarried := exampleIsolated(&now)
+	store, caller, errCaller := exampleRecorder(unwatch.Config{}, &now)
+	if err := stderrors.Join(errCarried, errCaller); err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	carried.Record(ctx, requests.Add(1))
+	metrics := carried.Drain()
+	concurrently(8, func() { caller.Absorb(acme(), metrics) })
+
+	if err := caller.Flush(ctx); err != nil {
+		fmt.Println(err)
+	}
+	printStored(store, acme())
+	// Output:
+	// tenant:acme 09:05 1 8 0 0
+}
+
+func ExampleRecorder_Drain_otherSink() {
+	ctx, now := context.Background(), exampleTime
+	carried, errCarried := exampleIsolated(&now)
+	store, writer, errWriter := exampleRecorder(unwatch.Config{}, &now)
+	if err := stderrors.Join(errCarried, errWriter); err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	for _, recorder := range []*unwatch.Recorder{writer, carried} {
+		recorder.Record(unwatch.WithDatabase(ctx, acme()), requests.Add(1))
+	}
+	fmt.Println(len(writer.Drain()), len(carried.Drain()) > 0)
+
+	if err := writer.Flush(ctx); err != nil {
+		fmt.Println(err)
+	}
+	printStored(store, acme())
+	// Output:
+	// 0 true
+	// tenant:acme 09:05 1 1 0 0
 }
 
 func ExampleNewRows() {

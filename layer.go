@@ -29,17 +29,40 @@ func (l layer) compare(start time.Time) int {
 	return l.start.Compare(start)
 }
 
-// add folds the sample into the rows of the database and returns how many rows
-// it made.
-func (l layer) add(db Database, step time.Duration, sample Sample, at time.Time) int {
+// of returns the rows of the database in the layer, and makes them if there are
+// none.
+func (l layer) of(db Database, step time.Duration) *Rows {
 	rows, has := l.rows[db]
 	if !has {
 		rows = emptyRows(step)
 		l.rows[db] = rows
 	}
 
+	return rows
+}
+
+// add folds the sample into the rows of the database and returns how many rows
+// it made.
+func (l layer) add(db Database, step time.Duration, sample Sample, at time.Time) int {
+	rows := l.of(db, step)
+
 	before := rows.count()
 	rows.Add(sample, at)
+
+	return rows.count() - before
+}
+
+// merge folds the cells of those keys into the rows of the database and returns
+// how many rows it made. The rows of the layer may then share the buckets of
+// from, which the caller gives up.
+func (l layer) merge(db Database, from *Rows, keys []key) int {
+	rows := l.of(db, from.step)
+
+	before := rows.count()
+	for _, k := range keys {
+		s := from.cells[k]
+		rows.fold(k, s, s.buckets)
+	}
 
 	return rows.count() - before
 }
@@ -67,6 +90,27 @@ func (l layer) removeOne() {
 	}
 }
 
+// absorb merges decoded rows into the layers for the database, one interval
+// after the other in the order of the keys, which are those of the cells of
+// rows. The rows have the step of the finest archive and each of them has a page.
+// An interval that started more than LateLimit ago is left out, and its cells
+// count as Late. A layer that it makes takes the present time as that of its
+// first sample. The caller holds the mutex and gives up the rows.
+func (r *Recorder) absorb(db Database, rows *Rows, keys []key) {
+	now := r.now()
+	earliest := now.Add(-r.config.LateLimit)
+	for len(keys) > 0 {
+		n := cellsOfRow(keys)
+		slot, _ := r.finest.At(keys[0].row)
+		if r.finest.startOf(slot).Before(earliest) {
+			r.drops.Late += uint64(n)
+		} else {
+			r.held += r.layerAt(slot, now).merge(db, rows, keys[:n])
+		}
+		keys = keys[n:]
+	}
+}
+
 // trim drops the oldest rows while more than MemoryCap of them wait, and counts
 // them as Overflow. The caller holds the mutex.
 func (r *Recorder) trim() {
@@ -79,8 +123,8 @@ func (r *Recorder) trim() {
 
 // dropOldest removes the older of the oldest kept delivery, as a whole, and one
 // row of the oldest layer, and returns how many rows that were. Of two that are
-// equally old the row goes. A layer without rows is removed. The Recorder must
-// hold a row, and the caller holds the mutex.
+// equally old the row goes. A layer without rows is removed, without moving the
+// others. The Recorder must hold a row, and the caller holds the mutex.
 func (r *Recorder) dropOldest() int {
 	if len(r.kept) > 0 && (len(r.layers) == 0 || r.kept[0].oldest.Before(r.layers[0].start)) {
 		lost := r.kept[0].rows
@@ -91,7 +135,8 @@ func (r *Recorder) dropOldest() int {
 
 	r.layers[0].removeOne()
 	if len(r.layers[0].rows) == 0 {
-		r.layers = slices.Delete(r.layers, 0, 1)
+		r.layers[0] = layer{}
+		r.layers = r.layers[1:]
 	}
 
 	return 1

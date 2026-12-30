@@ -217,22 +217,54 @@
 // Package github.com/fogfish/unwatch/slog records through log/slog instead of
 // Record: its handler takes the samples out of each log record.
 //
+// A function that has no route to AWS or to a database records in carrier mode.
+// Its sink is that of package github.com/fogfish/unwatch/sink/carrier, which
+// sends nothing. The function returns what it has recorded inside its response,
+// as one payload, and its caller merges that into a database of its own choice,
+// which it sends with the rest:
+//
+//	// isolated function
+//	rec, err := unwatch.NewRecorder(config, schema, carrier.New())
+//
+//	func handler(ctx context.Context, req Request) (Response, error) {
+//		rec.Drain()       // start empty
+//		defer rec.Drain() // leave nothing behind
+//		rec.Record(ctx, requests.Add(1))
+//		return Response{Body: body, Metrics: rec.Drain()}, nil
+//	}
+//
+//	// caller, after it has decoded the response
+//	rec.Absorb(tenant, response.Metrics)
+//
+// Metrics is a []byte, which encoding/json writes as base64 text. The payload
+// names no database. Every caller must absorb, otherwise the metrics of that
+// call are lost. The caller needs the streams of the isolated function, with the
+// same numbers and types, and the same Step of the finest archive, so deploy a
+// new stream to the caller first: until then it refuses the whole payload and
+// counts it in Drops as Refused. A payload is at most PayloadLimit bytes long,
+// 262144 by default. A flush of the caller is due when absorbed rows have waited
+// for the FlushInterval.
+//
 // What did not arrive is kept and sent again, unchanged, by the next flush that
 // sends. Drops counts what the Recorder dropped: samples that are not valid,
 // whose stream the schema does not have or that have no database, and rows that
-// are older than LateLimit or are the oldest beyond MemoryCap:
+// are older than LateLimit or are the oldest beyond MemoryCap or the
+// PayloadLimit, and payloads that Absorb refused:
 //
 //	drops := rec.Drops()
-//	fmt.Println(drops.Invalid, drops.Undeclared, drops.Unbound, drops.Late, drops.Overflow)
+//	fmt.Println(drops.Invalid, drops.Undeclared, drops.Unbound, drops.Late, drops.Overflow, drops.Refused)
 //
 // Memory is bounded. At most MemoryCap rows wait in a Recorder to be sent, those
 // of kept segments included, and a running flush holds at most as many again.
 // Between two calls of Send the direct sink remembers the chunks of at most
-// MemoryCap pages. Rows.Add to a cell and bucket that already exist allocates no
-// memory, and neither does Record of a sample whose row and bucket exist. Time
-// is bounded too: a flush ends within FlushTimeout, or at an earlier deadline of
-// its context, when the Sender returns once its context is done, as the direct
-// sink does over a store that respects its context.
+// MemoryCap pages. A carrier payload may come from anywhere: the memory and the
+// time of Absorb are bounded by the length of the payload, which is judged first,
+// against PayloadLimit, and no number in it sizes an allocation. Rows.Add to a
+// cell and bucket that already exist allocates no memory, and neither does Record
+// of a sample whose row and bucket exist. Time is bounded too: a flush ends
+// within FlushTimeout, or at an earlier deadline of its context, when the Sender
+// returns once its context is done, as the direct sink does over a store that
+// respects its context.
 //
 // A Reader reads the series of a database. Make it with the configuration of the
 // deployment, the schema and the store, then ask for one function of one stream
@@ -319,7 +351,11 @@
 // their owner can change, and goroutines may share them while nobody does. A
 // Drops is a plain value that its holder can change, and goroutines may share it
 // while nobody does. A Recorder and a direct.Sink change in place and are safe
-// for concurrent use. A Store is safe for concurrent use. It does not keep the
+// for concurrent use. Drain and Absorb are safe for concurrent use with every
+// method of a Recorder, start no goroutine and wait for no flush. The bytes of a
+// payload belong to whoever got them from Drain, and Absorb neither changes nor
+// keeps them. The sink of carrier mode has no state and is safe for concurrent
+// use. A Store is safe for concurrent use. It does not keep the
 // bytes given to Append, and the bytes of a chunk that it yields belong to the
 // caller; NewChunk keeps the map and the bytes that it is given. A Reader and a
 // Snapshot are immutable and safe for concurrent use, start no goroutine and
@@ -342,13 +378,11 @@
 // NewDatabase.
 //
 // Not implemented yet: a store without TTL events, with the scheduled job that
-// calls the Consolidator, the carrier payload of rows of absolute time, the
-// OpenTelemetry mapping, queue mode with its queue sink, its queue and its
-// aggregator (a Config with the sink Queue is refused with ErrNotImplemented),
-// the carrier sink, Drain and Absorb, WrapCarrier and the Carrier type of
-// package github.com/fogfish/unwatch/lambda, flushing after the response
-// through a Lambda extension (every flush is joined before the return),
-// read-only archives, a user interface, dashboards, alerting and a tool that
-// replays the records of the failure bucket of the consolidator, which keeps
-// them.
+// calls the Consolidator, the OpenTelemetry mapping, queue mode with its queue
+// sink, its queue and its aggregator (a Config with the sink Queue is refused
+// with ErrNotImplemented), WrapCarrier and the Carrier type of package
+// github.com/fogfish/unwatch/lambda, flushing after the response through a
+// Lambda extension (every flush is joined before the return), read-only
+// archives, a user interface, dashboards, alerting and a tool that replays the
+// records of the failure bucket of the consolidator, which keeps them.
 package unwatch

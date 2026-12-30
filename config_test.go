@@ -28,8 +28,27 @@ func defaultConfig() unwatch.Config {
 		LateLimit:     24 * time.Hour,
 		Archives:      defaultArchives(),
 		MemoryCap:     10_000,
+		PayloadLimit:  262_144,
 		XFF:           0.5,
 	}
+}
+
+func TestConfigFillsPayloadLimit(t *testing.T) {
+	t.Parallel()
+
+	want := defaultConfig()
+	acceptedConfig(t, unwatch.Config{}, want)
+
+	for _, limit := range []int{1, 1 << 30} {
+		want.PayloadLimit = limit
+		acceptedConfig(t, unwatch.Config{PayloadLimit: limit}, want)
+	}
+}
+
+func TestConfigRefusesNegativePayloadLimit(t *testing.T) {
+	t.Parallel()
+
+	refusedConfig(t, unwatch.Config{PayloadLimit: -1}, "PayloadLimit")
 }
 
 func TestConfigFillsXFF(t *testing.T) {

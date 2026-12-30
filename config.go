@@ -61,6 +61,11 @@ type Config struct {
 	// kept segments included. The rows that a running flush is sending do not
 	// count. The default is 10,000.
 	MemoryCap int
+	// PayloadLimit is the greatest length in bytes of a carrier payload that
+	// Drain returns and Absorb accepts. Drain leaves out the oldest rows to keep
+	// to it, and Absorb refuses a longer payload, so give a caller at least the
+	// limit of the functions whose payloads it absorbs. The default is 262144.
+	PayloadLimit int
 	// DefaultDatabase receives the samples of requests that are not bound to a
 	// database. The zero Database, the default, means that there is none.
 	DefaultDatabase Database
@@ -82,6 +87,7 @@ const (
 	maxWindow            = 300 * time.Second
 	defaultMemoryCap     = 10_000
 	defaultXFF           = 0.5
+	defaultPayloadLimit  = 262_144
 )
 
 // Resolve returns a checked copy of the configuration with every default filled
@@ -91,9 +97,10 @@ const (
 //
 // It returns ErrNotImplemented for the sink Queue, before every other check. It
 // returns ErrInvalidConfig for any other sink but Direct, a FlushInterval that
-// is negative and not EveryInvocation, a negative FlushTimeout, LateLimit or
-// MemoryCap, a Window that is negative or above 300 s, an XFF that is neither 0
-// nor above 0 and at most 1, NaN included, and for archives that break a rule:
+// is negative and not EveryInvocation, a negative FlushTimeout, LateLimit,
+// MemoryCap or PayloadLimit, a Window that is negative or above 300 s, an XFF
+// that is neither 0 nor above 0 and at most 1, NaN included, and for archives
+// that break a rule:
 //
 //   - each archive is one that Archive.At accepts, and no two share an ID;
 //   - the Step of the next coarser archive is a larger multiple of the finer
@@ -137,6 +144,7 @@ func (config Config) withDefaults() Config {
 	effective.LateLimit = cmp.Or(config.LateLimit, defaultLateLimit)
 	effective.MemoryCap = cmp.Or(config.MemoryCap, defaultMemoryCap)
 	effective.XFF = cmp.Or(config.XFF, defaultXFF)
+	effective.PayloadLimit = cmp.Or(config.PayloadLimit, defaultPayloadLimit)
 	effective.Archives = archives
 
 	return effective
@@ -178,6 +186,8 @@ func (config Config) checkSettings() error {
 		return errLateLimitNegative.With(ErrInvalidConfig, config.LateLimit)
 	case config.MemoryCap < 0:
 		return errMemoryCap.With(ErrInvalidConfig, config.MemoryCap)
+	case config.PayloadLimit < 0:
+		return errPayloadLimit.With(ErrInvalidConfig, config.PayloadLimit)
 	case !(config.XFF > 0 && config.XFF <= 1):
 		return errXFF.With(ErrInvalidConfig, config.XFF)
 	}

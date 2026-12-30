@@ -356,6 +356,23 @@ func TestNilRecorderDoesNothing(t *testing.T) {
 	)
 }
 
+func TestRecordersWithoutAnArchiveHaveNoPayload(t *testing.T) {
+	t.Parallel()
+
+	var missing *unwatch.Recorder
+	var zero unwatch.Recorder
+
+	missing.Absorb(acme(), validPayload())
+	zero.Absorb(acme(), validPayload())
+
+	it.Then(t).Should(
+		it.True(missing.Drain() == nil),
+		it.Equal(missing.Drops(), unwatch.Drops{}),
+		it.True(zero.Drain() == nil),
+		it.Equal(zero.Drops(), unwatch.Drops{Refused: 1}),
+	)
+}
+
 func TestZeroRecorderDropsEverythingAsInvalid(t *testing.T) {
 	t.Parallel()
 

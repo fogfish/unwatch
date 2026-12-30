@@ -171,6 +171,7 @@ const (
 	errWindow            = faults.Safe1[time.Duration]("Window %s is not between 0 and 300s")
 	errLateLimitNegative = faults.Safe1[time.Duration]("LateLimit %s is negative")
 	errMemoryCap         = faults.Safe1[int]("MemoryCap %d is negative")
+	errPayloadLimit      = faults.Safe1[int]("PayloadLimit %d is negative")
 	errXFF               = faults.Safe1[float64]("XFF %g is not above 0 and at most 1")
 )
 
@@ -198,6 +199,14 @@ const (
 const (
 	errVersionUnknown = faults.Safe1[uint64]("segment has version %d")
 	errNumberUnknown  = faults.Safe2[uint64, int]("number %d at position %d: schema has no such stream")
+)
+
+const (
+	errPayloadVersion = faults.Type("payload: unknown version")
+	errPayloadCheck   = faults.Type("payload: check does not match the content")
+	errPayloadStep    = faults.Type("payload: step is not that of the finest archive")
+	errPayloadRows    = faults.Type("payload: no rows")
+	errPayloadTail    = faults.Type("payload: bytes are left after the last row")
 )
 
 const (

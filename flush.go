@@ -16,11 +16,13 @@ import (
 )
 
 // FlushIfDue starts a flush when the Recorder keeps a delivery that did not
-// arrive, or when the first sample of the oldest minute is older than the flush
-// interval, and returns a function that waits for it. The flush sends what is
-// kept, and everything else only if that sample is that old. Otherwise, and
-// always with EveryInvocation, it starts nothing. The function is never nil and
-// may be called more than once. Call it before the handler returns.
+// arrive, or when the first sample of any minute that it holds is older than the
+// flush interval, and returns a function that waits for it. An absorbed minute
+// takes the time of Absorb as that of its first sample. The flush sends what is
+// kept, and everything else only if there is such a sample. Otherwise, and
+// always with EveryInvocation or in carrier mode, it starts nothing. The function
+// is never nil and may be called more than once. Call it before the handler
+// returns.
 //
 // The flush runs on one goroutine, which ends with it, within FlushTimeout or an
 // earlier deadline of ctx. A nil ctx stands for context.Background. No error is
@@ -44,7 +46,7 @@ func (r *Recorder) FlushIfDue(ctx context.Context) (wait func()) {
 // EveryInvocation, and otherwise does nothing. The flush takes at most
 // FlushTimeout, or ends at an earlier deadline of ctx, and a nil ctx stands for
 // context.Background. No error is reported: what did not arrive is kept and sent
-// again. It is safe for concurrent use.
+// again. In carrier mode it does nothing. It is safe for concurrent use.
 func (r *Recorder) FlushIfEveryCall(ctx context.Context) {
 	if r != nil && r.config.FlushInterval == EveryInvocation {
 		_ = r.flush(ctx, r.takeAll)
@@ -60,13 +62,17 @@ func (r *Recorder) FlushIfEveryCall(ctx context.Context) {
 // It takes at most FlushTimeout, or ends at an earlier deadline of ctx, and a nil
 // ctx stands for context.Background. It waits for a flush that runs; if ctx is
 // done before its turn, it takes nothing. It is safe for concurrent use.
+//
+// In carrier mode it does nothing and returns nil, whatever ctx is, and keeps
+// the data for Drain.
 func (r *Recorder) Flush(ctx context.Context) error {
 	return r.flush(ctx, r.takeAll)
 }
 
-// due reports whether a flush is due now. With EveryInvocation none ever is.
+// due reports whether a flush is due now. With EveryInvocation and in carrier
+// mode none ever is.
 func (r *Recorder) due() bool {
-	if r == nil {
+	if r == nil || r.carries {
 		return false
 	}
 
@@ -76,10 +82,17 @@ func (r *Recorder) due() bool {
 	return r.config.FlushInterval != EveryInvocation && (len(r.kept) > 0 || r.overdue())
 }
 
-// overdue reports whether the first sample of the oldest layer is older than
-// the flush interval. The caller holds the mutex.
+// overdue reports whether the first sample of any layer is older than the flush
+// interval. The oldest layer need not have the oldest first sample, because
+// Absorb adds layers of the past. The caller holds the mutex.
 func (r *Recorder) overdue() bool {
-	return len(r.layers) > 0 && r.now().Sub(r.layers[0].first) > r.config.FlushInterval
+	if len(r.layers) == 0 {
+		return false
+	}
+
+	due := r.now().Add(-r.config.FlushInterval)
+
+	return slices.ContainsFunc(r.layers, func(l layer) bool { return l.first.Before(due) })
 }
 
 // takeAll drops what is late, then removes all kept deliveries and all layers
@@ -94,7 +107,7 @@ func (r *Recorder) takeAll() ([]Delivery, []layer) {
 }
 
 // takeDue drops what is late, then removes all kept deliveries, and all layers
-// when the oldest one is overdue, and returns them.
+// when one of them is overdue, and returns them.
 func (r *Recorder) takeDue() ([]Delivery, []layer) {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
@@ -147,9 +160,10 @@ func (r *Recorder) detach() []layer {
 // flush takes data and sends it while no other flush runs, all within
 // FlushTimeout or an earlier deadline of ctx. It takes nothing when the context
 // is done before its turn. A nil ctx stands for context.Background. A nil or
-// zero Recorder has nothing to flush.
+// zero Recorder has nothing to flush, and one in carrier mode sends nothing: the
+// context is then not looked at.
 func (r *Recorder) flush(ctx context.Context, take func() ([]Delivery, []layer)) error {
-	if r == nil || r.flushing == nil {
+	if r == nil || r.flushing == nil || r.carries {
 		return nil
 	}
 

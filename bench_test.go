@@ -17,6 +17,7 @@ import (
 
 	"github.com/fogfish/it/v2"
 	"github.com/fogfish/unwatch"
+	"github.com/fogfish/unwatch/sink/carrier"
 	"github.com/fogfish/unwatch/store/mem"
 )
 
@@ -28,6 +29,22 @@ func benchmarkRecord(b *testing.B, ctx context.Context, sample unwatch.Sample) {
 	if err != nil {
 		b.Fatal(err)
 	}
+
+	benchmarkRecording(b, recorder, ctx, sample)
+}
+
+func benchmarkCarrierRecord(b *testing.B, sample unwatch.Sample) {
+	config := unwatch.Config{Clock: func() time.Time { return exampleTime }}
+	schema, errSchema := recordedSchema()
+	recorder, errRecorder := unwatch.NewRecorder(config, schema, carrier.New())
+	if err := stderrors.Join(errSchema, errRecorder); err != nil {
+		b.Fatal(err)
+	}
+
+	benchmarkRecording(b, recorder, context.Background(), sample)
+}
+
+func benchmarkRecording(b *testing.B, recorder *unwatch.Recorder, ctx context.Context, sample unwatch.Sample) {
 	recorder.Record(ctx, sample)
 
 	b.ReportAllocs()
@@ -72,6 +89,26 @@ func BenchmarkRecorderRecord(b *testing.B) {
 	b.Run("histogram", func(b *testing.B) { benchmarkRecord(b, one, latency.Observe(98)) })
 	b.Run("counter to the default", func(b *testing.B) { benchmarkRecord(b, unbound, requests.Add(1)) })
 	b.Run("histogram to the default", func(b *testing.B) { benchmarkRecord(b, unbound, latency.Observe(98)) })
+	b.Run("counter in carrier mode", func(b *testing.B) { benchmarkCarrierRecord(b, requests.Add(1)) })
+	b.Run("histogram in carrier mode", func(b *testing.B) { benchmarkCarrierRecord(b, latency.Observe(98)) })
+}
+
+func TestRecordAllocationsInCarrierMode(t *testing.T) {
+	recorder := isolated(t, unwatch.Config{DefaultDatabase: globex()}, &testClock{at: exampleTime})
+	one, unbound := bound(acme()), context.Background()
+	counter, histogram := requests.Add(1), latency.Observe(98)
+	record := func() {
+		recorder.Record(one, counter, histogram)
+		recorder.Record(unbound, counter, histogram)
+	}
+	record()
+
+	allocations := testing.AllocsPerRun(100, record)
+
+	it.Then(t).Should(
+		it.Equal(allocations, 0),
+		it.True(len(recorder.Drain()) > 0),
+	)
 }
 
 func TestRecordAllocations(t *testing.T) {

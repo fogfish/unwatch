@@ -9,7 +9,9 @@
 package unwatch_test
 
 import (
+	"context"
 	stderrors "errors"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -123,6 +125,70 @@ func FuzzNewDatabase(f *testing.F) {
 		}
 
 		it.Then(t).Should(it.Equal(db.String(), name))
+	})
+}
+
+// absorbingRecorder is a carrier recorder with a small payload limit and a page
+// for every minute.
+func absorbingRecorder(t *testing.T, schema unwatch.Schema) *unwatch.Recorder {
+	t.Helper()
+
+	short := unwatch.Archive{ID: 0, Step: time.Minute, Page: time.Minute, Retention: 2 * day}
+	config := unwatch.Config{PayloadLimit: 128, Archives: []unwatch.Archive{short}}
+
+	return carrying(t, schema, config, &testClock{at: exampleTime})
+}
+
+// absorbedGrowth absorbs the payload and returns the memory that this took.
+func absorbedGrowth(recorder *unwatch.Recorder, payload []byte) uint64 {
+	var before, after runtime.MemStats
+
+	runtime.ReadMemStats(&before)
+	recorder.Absorb(acme(), payload)
+	runtime.ReadMemStats(&after)
+
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+// checkOutcome asserts that the payload was refused or accepted as a whole. An
+// accepted payload that loses nothing to a limit is drained again as it was.
+func checkOutcome(t *testing.T, recorder *unwatch.Recorder, payload []byte) {
+	t.Helper()
+
+	drops, drained := recorder.Drops(), recorder.Drain()
+	switch {
+	case len(payload) == 0:
+		it.Then(t).Should(it.Equal(drops, unwatch.Drops{}), it.True(drained == nil))
+	case drops.Refused > 0:
+		it.Then(t).Should(it.Equal(drops, unwatch.Drops{Refused: 1}), it.True(drained == nil))
+	case drops == unwatch.Drops{}:
+		it.Then(t).Should(it.Equal(hexOf(drained), hexOf(payload)))
+	}
+}
+
+func checkAbsorbing(t *testing.T, schema unwatch.Schema, payload []byte) {
+	t.Helper()
+
+	recorder := absorbingRecorder(t, schema)
+	growth := absorbedGrowth(recorder, payload)
+	it.Then(t).Should(it.LessOrEqual(growth, allowance(payload)))
+	checkOutcome(t, recorder, payload)
+
+	recorder.Record(context.Background(), requests.Add(1))
+	it.Then(t).Should(it.True(len(recorder.Drain()) > 0))
+}
+
+func FuzzRecorderAbsorb(f *testing.F) {
+	schema, err := recordedSchema()
+	if err != nil {
+		f.Fatal(err)
+	}
+
+	f.Fuzz(func(t *testing.T, data []byte, seal bool) {
+		if seal {
+			data = sealed(data)
+		}
+		checkAbsorbing(t, schema, data)
 	})
 }
 
