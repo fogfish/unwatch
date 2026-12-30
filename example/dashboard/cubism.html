@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<!--
+  Copyright (C) 2026 Dmitry Kolesnikov
+
+  This file may be modified and distributed under the terms
+  of the MIT license.  See the LICENSE file for details.
+  https://github.com/fogfish/unwatch
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>unwatch horizon charts</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="themes.css">
+</head>
+<body>
+<main>
+<h1>Gateway metrics</h1>
+<p>Simulated data, times in UTC · horizon charts without a library</p>
+<div class="bar">
+  <div id="views" role="group" aria-label="View"><button value="database">One database</button><button value="metric">One metric</button></div>
+  <select id="db" aria-label="Database"></select>
+  <select id="metric" aria-label="Metric"></select>
+  <div id="ranges" role="group" aria-label="Range"></div>
+  <label>Compare with <select id="before"><option value="0">nothing</option><option value="86400">a day earlier</option><option value="604800">a week earlier</option></select></label>
+  <label>Bands <select id="bands"><option>8</option><option selected>4</option><option>3</option><option>2</option><option>1</option></select></label>
+  <label id="sharing"><input type="checkbox" id="shared"> Same scale</label>
+  <label id="logging"><input type="checkbox" id="log"> Log latency</label>
+  <button id="replay">Replay</button>
+  <label>Theme <select id="theme"><option value="">System</option><option value="light">Light</option><option value="dark">Dark</option><option value="cubism">Cubism</option><option value="sunflower">Sunflower</option><option value="sunflower-day">Sunflower Day</option><option value="sunflower-night">Sunflower Night</option><option value="monokai">Monokai</option><option value="matrix">Matrix</option><option value="tokyonight">Tokyo Night</option><option value="gruvbox">Gruvbox</option></select></label>
+  <button id="reset" hidden>Reset zoom</button>
+  <p id="status" role="status"></p>
+</div>
+<section class="card">
+  <div id="board" tabindex="0" aria-label="Horizon charts. The left and right arrow keys move the rule.">
+    <div class="top"><div id="axis"></div><div id="moment"></div></div>
+    <div id="rows"></div>
+    <div class="over"><div id="rule" hidden></div><div id="drag" hidden></div></div>
+  </div>
+  <div id="legend"></div>
+</section>
+</main>
+<script src="mock.js"></script>
+<script src="format.js"></script>
+<script src="horizon.js"></script>
+<script src="cubism.js"></script>
+</body>
+</html>

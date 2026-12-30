@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<!--
+  Copyright (C) 2026 Dmitry Kolesnikov
+
+  This file may be modified and distributed under the terms
+  of the MIT license.  See the LICENSE file for details.
+  https://github.com/fogfish/unwatch
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>unwatch dashboard on uPlot</title>
+<link rel="stylesheet" href="lib/uPlot.min.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<h1>Gateway metrics</h1>
+<p>Simulated data, times in UTC · drawn with uPlot · <a id="overview" href="cubism.html">overview of all series</a></p>
+<div class="bar">
+  <select id="db" aria-label="Database"></select>
+  <div id="ranges" role="group" aria-label="Range"></div>
+  <label>Latency of <select id="op"><option>query</option><option>mutate</option></select></label>
+  <label>MaxPoints <select id="points"><option>1500</option><option>500</option><option>100</option></select></label>
+  <button id="theme">Light / dark</button>
+  <button id="reset" hidden>Reset zoom</button>
+  <p id="status" role="status"></p>
+</div>
+<section id="tiles" class="grid"></section>
+<section class="grid">
+  <div id="traffic" class="card"></div>
+  <div id="failures" class="card"></div>
+  <div id="latency" class="card"></div>
+  <div id="heat" class="card"></div>
+</section>
+<section id="gauges" class="grid">
+  <div id="storage" class="card"></div>
+  <div id="connections" class="card"></div>
+</section>
+<section class="card">
+  <h2>All series</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Stream</th><th>Function</th><th>Last complete</th><th>Min</th><th>Max</th><th>Unknown points</th><th>Trend</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table></div>
+  <details><summary>Response of the proposed GET /api/snapshot, shortened</summary><pre id="json"></pre></details>
+</section>
+</main>
+<script src="lib/uPlot.iife.min.js"></script>
+<script src="mock.js"></script>
+<script src="format.js"></script>
+<script src="charts-uplot.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

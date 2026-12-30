@@ -1,0 +1,87 @@
+/*
+ * Copyright (C) 2026 Dmitry Kolesnikov
+ *
+ * This file may be modified and distributed under the terms
+ * of the MIT license.  See the LICENSE file for details.
+ * https://github.com/fogfish/unwatch
+ */
+
+/*
+ * More themes of cubism.html. Those from Monokai on take the dark colors of the
+ * theme of that name in OpenCode, https://github.com/anomalyco/opencode, which is
+ * Copyright (c) 2025 opencode under the MIT license. The third band is the color
+ * of the theme and the others are lighter and darker steps of it. Muted text is
+ * lighter than in OpenCode where it was hard to read, and Gruvbox has its panel
+ * and its background exchanged, because its red needs the darker one.
+ */
+
+/* The colors of Cubism itself, green above and blue below. */
+:root[data-theme="cubism"] {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11, 11, 11, .1);
+  --more: #bae4b3 #74c476 #31a354 #006d2c; --less: #bdd7e7 #6baed6 #3182bd #08519c;
+  --hatch: #c2c2c2; --wash: #66666626;
+}
+
+/* Sunflower: navy over a yellow ground, ever stronger, and blue below. Red or
+   orange below would look like the weaker navy to a color-blind reader. */
+:root[data-theme="sunflower"] {
+  color-scheme: light;
+  --page: #f2cd1b; --surface: #f2cd1b; --ink: #0f2347; --ink-2: #333e40;
+  --grid: #d7b920; --axis: #93862d; --border: #ae9a28;
+  --more: #93862d #585939 #333e40 #0f2347; --less: #6390d4 #4673ba #2f5fa8 #234a89;
+  --hatch: #ae9a28; --wash: #0f234733;
+}
+
+/* Sunflower Night, its inverse: yellow over a navy ground, and blue below. */
+:root[data-theme="sunflower-night"] {
+  color-scheme: dark;
+  --page: #0a1426; --surface: #0a1426; --ink: #eef3fc; --ink-2: #8e9cb5;
+  --grid: #24365a; --axis: #566e99; --border: #24365a;
+  --more: #5b542d #8f7c31 #c6a737 #ffd43b; --less: #33599c #4471b8 #6390d4 #94b5e6;
+  --hatch: #566e99; --wash: #ffd43b33;
+}
+
+/* Sunflower Day: yellow on white, on a pale gray page. A light ground needs
+   darker colors for higher values, so the pure yellow is the weakest band. */
+:root[data-theme="sunflower-day"] {
+  color-scheme: light;
+  --page: #f4f7fb; --surface: #ffffff; --ink: #0f2347; --ink-2: #56627a;
+  --grid: #d8e0eb; --axis: #7d8ba3; --border: #d8e0eb;
+  --more: #f2cd1b #c29a00 #8f6c00 #574000; --less: #7aa2da #4f82c9 #2f5fa8 #1e3f7a;
+  --hatch: #7d8ba3; --wash: #0f234726;
+}
+
+/* Monokai */
+:root[data-theme="monokai"] {
+  color-scheme: dark;
+  --page: #272822; --surface: #1e1f1c; --ink: #f8f8f2; --ink-2: #8e8a7a;
+  --grid: #47463a; --axis: #5d5a4e; --border: #4d4c40;
+  --more: #015c69 #0d9aaf #66d9ef #b8f1fc; --less: #a60046 #d1025b #f92672 #feb2bf;
+  --hatch: #5d5a4e; --wash: #f8f8f22e;
+}
+/* Matrix */
+:root[data-theme="matrix"] {
+  color-scheme: dark;
+  --page: #0a0e0a; --surface: #0e130d; --ink: #62ff94; --ink-2: #8ca391;
+  --grid: #202a1f; --axis: #404e40; --border: #293428;
+  --more: #05561d #00a73d #2eff6a #c1ffc7; --less: #760fa7 #9e45d2 #c770ff #e5c3ff;
+  --hatch: #404e40; --wash: #62ff942e;
+}
+/* Tokyo Night */
+:root[data-theme="tokyonight"] {
+  color-scheme: dark;
+  --page: #1a1b26; --surface: #1e2030; --ink: #c8d3f5; --ink-2: #828bb8;
+  --grid: #2c2f44; --axis: #464a67; --border: #33374e;
+  --more: #2f509d #577ccd #82aaff #c7d9fe; --less: #943500 #c9653c #ff966c #ffd3c2;
+  --hatch: #464a67; --wash: #c8d3f52e;
+}
+/* Gruvbox */
+:root[data-theme="gruvbox"] {
+  color-scheme: dark;
+  --page: #3c3836; --surface: #282828; --ink: #ebdbb2; --ink-2: #9f907d;
+  --grid: #59514b; --axis: #6e645b; --border: #5f5750;
+  --more: #406054 #618275 #83a598 #c4d7cf; --less: #b50e00 #dc2512 #fb4934 #ffb9ac;
+  --hatch: #6e645b; --wash: #ebdbb22e;
+}
