@@ -1,8 +1,8 @@
 ---
 id: F0010
 type: feature
-sprint: null
-rank: null
+sprint: S002
+rank: 110
 created: 2026-12-30
 ---
 
