@@ -11,7 +11,11 @@
 // the app that deploys it.
 package telemetry
 
-import "github.com/fogfish/unwatch"
+import (
+	"time"
+
+	"github.com/fogfish/unwatch"
+)
 
 type (
 	// Gateway is the namespace of the streams.
@@ -47,7 +51,17 @@ func Schema() (unwatch.Schema, error) {
 	return unwatch.NewSchema(Served, Elapsed)
 }
 
-// Config is the configuration of the deployment.
+// Config is the configuration of the deployment. Each invocation sends its own
+// samples, so that a single one is seen in the table. A busy function leaves
+// FlushInterval at its default, which writes at most once a minute for each
+// environment and adds no write to most invocations.
+//
+// The first write of an environment also connects to DynamoDB, which takes more
+// than the default FlushTimeout of 1 s in a function with 128 MB. The samples
+// would then wait for the next invocation of that environment.
 func Config() unwatch.Config {
-	return unwatch.Config{}
+	return unwatch.Config{
+		FlushInterval: unwatch.EveryInvocation,
+		FlushTimeout:  5 * time.Second,
+	}
 }

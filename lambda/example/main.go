@@ -11,6 +11,14 @@
 // take, and the middleware of unwatch/lambda writes the samples to a DynamoDB
 // table. The app of github.com/fogfish/unwatch/iac/example deploys it, and its
 // grant gives the function the name of the table.
+//
+// Invoke it with an event that names a tenant:
+//
+//	{"tenant": "acme"}
+//
+// Each invocation then writes its samples to the table before it returns. An
+// event without a tenant, such as the default test event of the Lambda console,
+// names no database, and its samples are dropped.
 package main
 
 import (
